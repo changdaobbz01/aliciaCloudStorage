@@ -98,14 +98,21 @@ final class AssistantSemanticOrchestrator {
         }
         boolean hasPendingAction = hasPendingAction(conversation);
         CandidateBindingResult pendingBinding = conversation.candidateBinding();
-        boolean awaitingRenameSource = hasPendingAction && !reset
-                && "rename".equals(conversation.pendingActionDraft().type())
-                && pendingBinding != null && pendingBinding.awaitsSelection();
-        if (awaitingRenameSource && (event == null || !event.isCandidateSelection())
-                && (confirm || ACKNOWLEDGEMENTS.contains(control.toLowerCase(Locale.ROOT))
-                || NonExecutableRequestGuard.matchesGenericConfirmation(message.strip())
-                || NonExecutableRequestGuard.matchesPendingOperationConfirmation(message))) {
-            return keepRenameSourcePending(message, conversation, pendingBinding);
+        boolean awaitingCandidate = hasPendingAction && !reset && pendingBinding != null && pendingBinding.awaitsSelection();
+        boolean awaitingRenameSource = awaitingCandidate && "rename".equals(conversation.pendingActionDraft().type());
+        boolean awaitingMoveTarget = awaitingCandidate && "collection.move_exact".equals(conversation.pendingActionDraft().type())
+                && "FOLDER".equalsIgnoreCase(pendingBinding.candidateType());
+        boolean candidateEvent = event != null && event.isCandidateSelection();
+        if ((awaitingRenameSource || awaitingMoveTarget) && !candidateEvent
+                && isSelectionConfirmation(message, control, confirm)) {
+            return keepCandidatePending(message, conversation, pendingBinding, awaitingRenameSource);
+        }
+        if (awaitingMoveTarget && !candidateEvent) {
+            var selection = candidateSelection.selectFolderByPath(pendingBinding, message);
+            if (selection.matched()) {
+                var local = recognition.recognizeLocal(message, "local_structure:folder_path_selection");
+                return continueCandidateSelection(message, conversation, clientContext, local, selection);
+            }
         }
         IntentRecognitionResponse proposal = recognition.recognize(message, conversation, clientContext, deterministicReason);
         if (unsupported && "non_executable_guard:unsupported_exclusion_remainder".equals(proposal.reason())) {
@@ -172,7 +179,11 @@ final class AssistantSemanticOrchestrator {
         }
         if (awaitingRenameSource && response.actionDraft() != null && "rename".equals(response.actionDraft().type())
                 && !hasLiteralRenameSource(message, response)) {
-            return keepRenameSourcePending(message, conversation, pendingBinding);
+            return keepCandidatePending(message, conversation, pendingBinding, true);
+        }
+        if (awaitingMoveTarget && response.actionDraft() != null && "collection.move_exact".equals(response.actionDraft().type())
+                && !hasExplicitMoveArguments(message, response)) {
+            return keepCandidatePending(message, conversation, pendingBinding, false);
         }
         RecognitionTrace.decision(Stage.PENDING_INTENT, switch (kind) {
             case CONFIRMATION -> Outcome.CONTINUED;
@@ -183,9 +194,16 @@ final class AssistantSemanticOrchestrator {
                 : validateContinuation(message, clientContext, response, kind, null, context, polish);
     }
 
-    private Decision keepRenameSourcePending(String message, AssistantConversationState conversation,
-                                             CandidateBindingResult binding) {
-        var local = recognition.recognizeLocal(message, "local_guard:rename_source_selection_required");
+    private boolean isSelectionConfirmation(String message, String control, boolean confirm) {
+        return confirm || ACKNOWLEDGEMENTS.contains(control.toLowerCase(Locale.ROOT))
+                || NonExecutableRequestGuard.matchesGenericConfirmation(message.strip())
+                || NonExecutableRequestGuard.matchesPendingOperationConfirmation(message);
+    }
+
+    private Decision keepCandidatePending(String message, AssistantConversationState conversation,
+                                          CandidateBindingResult binding, boolean rename) {
+        String reason = rename ? "local_guard:rename_source_selection_required" : "local_guard:move_target_selection_required";
+        var local = recognition.recognizeLocal(message, reason);
         var pending = restore(conversation, local, binding.message());
         return new Decision(pending, Kind.CANDIDATE_SELECTION, binding, null, false);
     }
@@ -197,6 +215,16 @@ final class AssistantSemanticOrchestrator {
                 .filter(argument -> argument.nameKind() == OperationArgumentResolver.NameKind.EXPLICIT
                         || argument.nameKind() == OperationArgumentResolver.NameKind.LEXICAL)
                 .filter(argument -> !source.isBlank() && source.equals(argument.name()))
+                .isPresent();
+    }
+
+    private boolean hasExplicitMoveArguments(String message, IntentRecognitionResponse response) {
+        return operationArguments.resolve(message, "MOVE")
+                .filter(arguments -> !arguments.needsClarification())
+                .filter(arguments -> !arguments.source().name().isBlank()
+                        && arguments.source().name().equals(response.entities().get("target_name")))
+                .filter(arguments -> !arguments.destination().surface().isBlank()
+                        && arguments.destination().surface().equals(response.entities().get("target_folder")))
                 .isPresent();
     }
 

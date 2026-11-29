@@ -193,7 +193,7 @@ public class AssistantConversationService {
                     clientContext
             );
         }
-        if (decision.polishReply() && !requiresRenameSourceChoice(response, candidateBinding)) {
+        if (decision.polishReply() && !requiresCandidateChoiceGuidance(response, candidateBinding)) {
             response = intentRecognitionService.polishGeneratedReply(message, response);
         }
         return saveTurn(conversation, response, message, owner);
@@ -266,16 +266,28 @@ public class AssistantConversationService {
             );
             default -> boundResponse;
         };
-        if (requiresRenameSourceChoice(response, candidateBinding)) {
-            return withState.withAssistantText(candidateBinding.message());
+        if (requiresCandidateChoiceGuidance(response, candidateBinding)) {
+            String message = candidateBinding.message();
+            if (awaitingMoveTarget(response, candidateBinding) && !message.contains("完整路径")) {
+                message += "请根据完整路径选择目标目录。";
+            }
+            return withState.withAssistantText(message);
         }
         return withState;
     }
 
-    private boolean requiresRenameSourceChoice(IntentRecognitionResponse response, CandidateBindingResult binding) {
+    private boolean requiresCandidateChoiceGuidance(IntentRecognitionResponse response, CandidateBindingResult binding) {
+        if (awaitingMoveTarget(response, binding)) {
+            return true;
+        }
         return response.actionDraft() != null && "rename".equals(response.actionDraft().type())
                 && (binding.awaitsSelection()
                 || List.of("no_candidates", "missing_folder_scope", "ambiguous_folder_scope").contains(binding.status()));
+    }
+
+    private boolean awaitingMoveTarget(IntentRecognitionResponse response, CandidateBindingResult binding) {
+        return response.actionDraft() != null && "collection.move_exact".equals(response.actionDraft().type())
+                && binding.awaitsSelection() && "FOLDER".equalsIgnoreCase(binding.candidateType());
     }
 
     private IntentRecognitionResponse applyBackendActionDraftState(

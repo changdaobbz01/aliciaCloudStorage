@@ -8,9 +8,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 @Service
 public class CandidateSelectionService {
+
+    private static final String FOLDER_NAME = "(?:" + TextSupport.QUOTED_NODE_NAME + "|[^/，,。；;!?！？《》“”「」『』\"]+?)";
+    private static final String FOLDER_CHOICE = "(?:请|我)?(?:选择|选|用)\\s*";
+    private static final Pattern FOLDER_PATH_SELECTION = Pattern.compile(
+            "^" + FOLDER_CHOICE + "(?<parent>" + FOLDER_NAME + ")\\s*(?:下面|下|里面|里|中)(?:的)?"
+                    + "\\s*(?:(?:那|这)(?:一)?个)?\\s*(?<name>" + FOLDER_NAME + ")[。！!]*$"
+    );
+    private static final Pattern FULL_FOLDER_PATH_SELECTION = Pattern.compile(
+            "^(?:" + FOLDER_CHOICE + ")?(?<path>" + TextSupport.QUOTED_NODE_NAME + "|/[^，,。；;!?！？]+)[。！!]*$"
+    );
 
     private final Map<String, Integer> ordinalAliases;
     private final List<String> noiseWords;
@@ -104,6 +116,44 @@ public class CandidateSelectionService {
         }
         Integer strippedValue = ordinalAliases.get(stripped);
         return strippedValue == null ? OptionalInt.empty() : toZeroBasedIndex(strippedValue);
+    }
+
+    SelectionAttempt selectFolderByPath(CandidateBindingResult binding, String message) {
+        if (binding == null || message == null || !binding.awaitsSelection()
+                || !"FOLDER".equalsIgnoreCase(binding.candidateType())) {
+            return SelectionAttempt.notMatched();
+        }
+        String path = requestedFolderPath(message.strip());
+        if (path.isEmpty()) {
+            return SelectionAttempt.notMatched();
+        }
+        List<CandidateItem> candidates = binding.candidates();
+        int[] matches = IntStream.range(0, candidates.size()).filter(index -> {
+            CandidateItem item = candidates.get(index);
+            return item.nodeId() != null && "FOLDER".equalsIgnoreCase(item.type())
+                    && (path.startsWith("/") ? item.path().equals(path) : item.path().endsWith("/" + path));
+        }).limit(2).toArray();
+        if (matches.length == 1) {
+            return new SelectionAttempt(true, binding.select(matches[0]));
+        }
+        String prompt = matches.length == 0
+                ? "候选列表中没有匹配这个路径的目录。请直接选择一项，或给出完整路径。"
+                : "这个描述仍对应多个同名目录。请直接选择一项，或给出完整路径。";
+        return new SelectionAttempt(true, new CandidateBindingResult(
+                binding.status(), binding.source(), binding.query(), binding.candidateType(),
+                candidates, prompt, null, null, binding.pageInfo()
+        ));
+    }
+
+    private String requestedFolderPath(String message) {
+        var parentAndName = FOLDER_PATH_SELECTION.matcher(message);
+        if (parentAndName.matches()) {
+            return TextSupport.unwrapNodeName(parentAndName.group("parent")) + "/"
+                    + TextSupport.unwrapNodeName(parentAndName.group("name"));
+        }
+        var fullPath = FULL_FOLDER_PATH_SELECTION.matcher(message);
+        String path = fullPath.matches() ? TextSupport.unwrapNodeName(fullPath.group("path")) : "";
+        return path.contains("/") && !path.endsWith("/") ? path : "";
     }
 
     private OptionalInt toZeroBasedIndex(Integer oneBasedIndex) {

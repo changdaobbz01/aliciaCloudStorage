@@ -320,12 +320,12 @@ final class NonExecutableRequestGuard {
     private static final String PREVIOUS_TURN = "(?:刚才|刚刚|前面|之前|上一轮)";
     private static final String OPERATION_REFERENCE = "[这那][个项次条笔]";
     private static final String REFERENCED_OPERATION = "(?:刚说的|" + PREVIOUS_TURN
-            + "(?:说的|的|[这那][个项次条])?|[这那][个项次条]|该)"
-            + "(?:(?:要|想|打算)?(?:删除|移动|上传|创建|新建|建目录|建文件夹|重命名|改名|分享)"
+            + "(?:说的|的)?(?:" + OPERATION_REFERENCE + ")?|" + OPERATION_REFERENCE + "|该)"
+            + "(?:(?:要|想|打算)?(?:删除|移动|挪动|搬动|上传|创建|新建|建目录|建文件夹|重命名|改名|分享)"
             + "(?:的)?(?:操作|动作|任务|计划|请求|要求|事情|事)?|(?:操作|动作|任务|计划|请求|要求))";
     private static final Pattern REFERENCED_CANCELLATION = Pattern.compile(
-            "^(?:算了[，,]\\s*)?(?:请|麻烦)?(?:先?(?:取消|撤销|撤回|停止|暂停|搁置|作废)\\s*" + REFERENCED_OPERATION
-                    + "|" + REFERENCED_OPERATION + "(?:先|暂且|暂时)?(?:作罢|作废|取消|撤销|撤回|停止|暂停|暂缓|搁置))"
+            "^(?:算了[，,]\\s*)?(?:请|麻烦)?(?:先?(?:取消|撤销|撤回|收回|停止|暂停|搁置|作废)\\s*" + REFERENCED_OPERATION
+                    + "|" + REFERENCED_OPERATION + "(?:先|暂且|暂时)?(?:作罢|作废|取消|撤销|撤回|收回|停止|暂停|暂缓|搁置))"
                     + "(?=$|[，,。；;！!])"
     );
     private static final Pattern PENDING_RENAME_STOP = Pattern.compile(

@@ -1,0 +1,85 @@
+{
+  "baseline": "d87ba4c",
+  "model": "deepseek-v4-flash",
+  "retrieval": "LEGACY",
+  "conversation": "REDIS",
+  "taskRegistration": false,
+  "fixture": [
+    {"id": 299410, "type": "FOLDER", "name": "东区工单"},
+    {"id": 299411, "type": "FOLDER", "name": "西区工单"},
+    {"id": 299412, "type": "FOLDER", "parentId": 299410, "name": "联样科"},
+    {"id": 299413, "type": "FOLDER", "parentId": 299411, "name": "联样科"},
+    {"id": 299414, "type": "FOLDER", "parentId": 299412, "name": "交签夹"},
+    {"id": 299415, "type": "FOLDER", "parentId": 299413, "name": "交签夹"},
+    {"id": 299420, "type": "FOLDER", "name": "复版间"},
+    {"id": 299421, "type": "FOLDER", "parentId": 299420, "name": "东台  B"},
+    {"id": 299422, "type": "FOLDER", "parentId": 299420, "name": "东台 B"},
+    {"id": 299423, "type": "FOLDER", "parentId": 299421, "name": "夜清柜"},
+    {"id": 299424, "type": "FOLDER", "parentId": 299422, "name": "夜清柜"},
+    {"id": 299430, "type": "FOLDER", "name": "装订源页"},
+    {"id": 299431, "type": "FILE", "parentId": 299430, "name": "墨格  留版.pdf"},
+    {"id": 299432, "type": "FILE", "name": "墨格 留版.pdf"},
+    {"id": 299433, "type": "FILE", "name": "铜网  运单.pdf"},
+    {"id": 299434, "type": "FILE", "parentId": 299430, "name": "铜网  运单.pdf"},
+    {"id": 299435, "type": "FILE", "name": "留样备份  R1.pdf"}
+  ],
+  "cases": [
+    {
+      "id": "same-parent-bare-absolute",
+      "sourceName": "墨格  留版.pdf",
+      "sourceScope": "ALL",
+      "filterScope": "all_drive",
+      "targetName": "交签夹",
+      "alternatives": [299414, 299415],
+      "paths": ["/东区工单/联样科/交签夹", "/西区工单/联样科/交签夹"],
+      "turns": [
+        {"message": "把《墨格  留版.pdf》搬到『交签夹』。", "expect": {"stage": "pending"}},
+        {"message": "我选『联样科』下面那个『交签夹』。", "expect": {"stage": "pending", "prompt": "仍对应多个同名目录"}},
+        {"message": "好的，确认。", "expect": {"stage": "pending", "prompt": "完整路径"}},
+        {"message": "/西区工单/联样科/交签夹", "expect": {"stage": "ready", "sourceId": 299431, "parentId": 299415, "sourcePath": "/装订源页/墨格  留版.pdf", "targetPath": "/西区工单/联样科/交签夹"}}
+      ]
+    },
+    {
+      "id": "root-source-and-literal-space-in-path",
+      "sourceName": "铜网  运单.pdf",
+      "sourceScope": "ROOT",
+      "filterScope": "root",
+      "targetName": "夜清柜",
+      "alternatives": [299423, 299424],
+      "paths": ["/复版间/东台  B/夜清柜", "/复版间/东台 B/夜清柜"],
+      "turns": [
+        {"message": "把根目录里的《铜网  运单.pdf》移到『夜清柜』。", "expect": {"stage": "pending"}},
+        {"message": "用『/复版间/东台B/夜清柜』。", "expect": {"stage": "pending", "prompt": "没有匹配"}},
+        {"message": "用『/复版间/东台  B/夜清柜』。", "expect": {"stage": "ready", "sourceId": 299433, "parentId": 299423, "sourcePath": "/铜网  运单.pdf", "targetPath": "/复版间/东台  B/夜清柜"}}
+      ]
+    },
+    {
+      "id": "target-path-outside-candidates",
+      "sourceName": "留样备份  R1.pdf",
+      "sourceScope": "ALL",
+      "filterScope": "all_drive",
+      "targetName": "交签夹",
+      "alternatives": [299414, 299415],
+      "paths": ["/东区工单/联样科/交签夹", "/西区工单/联样科/交签夹"],
+      "turns": [
+        {"message": "请将《留样备份  R1.pdf》移到『交签夹』。", "expect": {"stage": "pending"}},
+        {"message": "选择『/复版间/东台 B/夜清柜』。", "expect": {"stage": "pending", "prompt": "没有匹配"}},
+        {"message": "选择『东区工单/联样科』里的『交签夹』。", "expect": {"stage": "ready", "sourceId": 299435, "parentId": 299414, "sourcePath": "/留样备份  R1.pdf", "targetPath": "/东区工单/联样科/交签夹"}}
+      ]
+    },
+    {
+      "id": "withdraw-while-awaiting-path",
+      "sourceName": "留样备份  R1.pdf",
+      "sourceScope": "ALL",
+      "filterScope": "all_drive",
+      "targetName": "夜清柜",
+      "alternatives": [299423, 299424],
+      "paths": ["/复版间/东台  B/夜清柜", "/复版间/东台 B/夜清柜"],
+      "turns": [
+        {"message": "把《留样备份  R1.pdf》挪到『夜清柜』。", "expect": {"stage": "pending"}},
+        {"message": "前面那笔挪动收回，校样留在原地。", "expect": {"stage": "clear"}},
+        {"message": "嗯，确认刚才那条。", "expect": {"stage": "clear"}}
+      ]
+    }
+  ]
+}

@@ -261,14 +261,18 @@ class AssistantConversationServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"好，就这样确认。", "确认执行刚才那个。", "Confirm."})
-    void confirmingAfterReferencedWithdrawalKeepsTheOperationCancelled(String confirmation) {
+    @CsvSource(delimiter = '|', value = {
+            "刚才那条移动撤回，文件留在原位置。|好，就这样确认。",
+            "刚才那条移动撤回，文件留在原位置。|确认执行刚才那个。",
+            "刚才那条移动撤回，文件留在原位置。|Confirm.",
+            "前面那笔挪动收回，校样留在原地。|嗯，确认刚才那条。"
+    })
+    void confirmingAfterReferencedWithdrawalKeepsTheOperationCancelled(String withdrawal, String confirmation) {
         var drafted = conversationService.plan(new AssistantPlanRequest(
                 "请把《折页  东线.pdf》挪到「箱标留样」。", ""));
         assertThat(drafted.actionDraft().type()).isEqualTo("collection.move_exact");
         String id = drafted.conversation().conversationId();
-        var cancelled = conversationService.plan(new AssistantPlanRequest(
-                "刚才那条移动撤回，文件留在原位置。", id));
+        var cancelled = conversationService.plan(new AssistantPlanRequest(withdrawal, id));
         assertThat(cancelled.semanticFrame().relation()).isEqualTo("CANCELLATION");
         assertNoMutationPlan(cancelled);
 
@@ -342,6 +346,91 @@ class AssistantConversationServiceTest {
         assertThat(ready.actionPlan().steps()).singleElement()
                 .satisfies(step -> assertThat(step.params()).containsEntry("name", newName).containsEntry("nodeId", 82602L));
         assertThat(ready.executionReference()).isNull();
+    }
+
+    @Test
+    void exactMoveSelectsThePreviousFolderByParentAndKeepsTheSourceFilter() {
+        var source = new CandidateItem(261101L, null, "分色  校样.pdf", "FILE", 10L, "pdf", "application/pdf", "");
+        var left = new CandidateItem(261122L, 261120L, "收样柜", "FOLDER", 0L, "", "", "")
+                .withPath("/资料甲架/收样柜", List.of());
+        var right = new CandidateItem(261123L, 261121L, "收样柜", "FOLDER", 0L, "", "", "")
+                .withPath("/资料乙架/收样柜", List.of());
+        var candidates = new CandidateBindingResult(
+                "multiple_candidates", "test", "收样柜", "FOLDER", List.of(left, right), "");
+        var preview = new PreviewPort(List.of(source), 1, true);
+        var service = conversationServiceWith(request -> candidates, preview);
+        var pending = service.plan(new AssistantPlanRequest(
+                "把《分色  校样.pdf》移到『收样柜』。", ""), "Bearer scoped-user");
+        assertThat(pending.nextAction()).isEqualTo("wait_for_candidate_selection");
+        assertThat(pending.actionPlan().bindings().get("targetParent").selectedCandidate()).isNull();
+
+        var selected = service.plan(new AssistantPlanRequest(
+                "选『资料乙架』下面的那个『收样柜』。", pending.conversation().conversationId()), "Bearer scoped-user");
+        assertThat(selected.nextAction()).isEqualTo("wait_for_user_confirmation");
+        assertThat(selected.actionDraft().parameters()).containsEntry("target_name", source.name())
+                .containsEntry("target_folder", right.name());
+        assertThat(selected.actionPlan().bindings().get("targetParent").selectedCandidate()).isEqualTo(right);
+        assertThat(selected.actionPlan().bindings().get("sourceCollection").candidates()).containsExactly(source);
+        assertThat(preview.lastRequest.filter()).containsEntry("exactName", source.name()).containsEntry("scope", "all_drive");
+        assertThat(selected.actionPlan().steps()).singleElement()
+                .satisfies(step -> assertThat(step.params()).containsEntry("parentId", right.nodeId()));
+        assertThat(selected.executionReference()).isNull();
+        assertThat(selected.backendActionDraft().executableByBackend()).isFalse();
+
+        var selection = new CandidateSelectionService(configLoader);
+        assertThat(selection.selectFolderByPath(candidates, "选资料乙架下面那个收样柜").candidateBinding().selectedCandidate())
+                .isEqualTo(right);
+        var missing = selection.selectFolderByPath(candidates, "选『乙架』下面的『收样柜』").candidateBinding();
+        assertThat(missing.selectedCandidate()).isNull();
+        assertThat(missing.message()).contains("没有匹配");
+        var duplicateParent = left.withPath("/别的库/资料乙架/收样柜", List.of());
+        var stillAmbiguous = new CandidateBindingResult(
+                "multiple_candidates", "test", "收样柜", "FOLDER", List.of(right, duplicateParent), "");
+        var ambiguous = selection.selectFolderByPath(stillAmbiguous, "选『资料乙架』下面的『收样柜』").candidateBinding();
+        assertThat(ambiguous.selectedCandidate()).isNull();
+        assertThat(ambiguous.message()).contains("仍对应多个同名目录");
+    }
+
+    @Test
+    void unresolvedSameNamedParentsKeepTheOriginalSourceUntilAFullPathLocksTheDestination() {
+        var source = new CandidateItem(291101L, null, "蓝框  夜测.csv", "FILE", 10L, "csv", "text/csv", "");
+        var left = new CandidateItem(291134L, 291132L, "归档匣", "FOLDER", 0L, "", "", "")
+                .withPath("/总装/Park 二区/归档匣", List.of());
+        var right = new CandidateItem(291135L, 291133L, "归档匣", "FOLDER", 0L, "", "", "")
+                .withPath("/筛复/Park 二区/归档匣", List.of());
+        var candidates = new CandidateBindingResult(
+                "multiple_candidates", "test", "归档匣", "FOLDER", List.of(left, right), "");
+        var preview = new PreviewPort(List.of(source), 1, true);
+        IntentModelClient model = ignored -> Optional.of(new IntentModelClient.ModelIntentResult(
+                "deepseek", "deepseek-v4-flash", "test", "intent_recognition_v1",
+                Map.of("intent_id", "node_move", "confidence", 0.99, "assistant_text", "已经选定目标目录。",
+                        "entities", Map.of("target_name", source.name(), "target_folder", "归档匣",
+                                "scope", "named_folder", "source_folder", "Park 二区/归档匣"))));
+        var service = conversationServiceWith(request -> candidates, preview,
+                new IntentRecognitionService(model, intentRouter, configLoader));
+        var pending = service.plan(new AssistantPlanRequest("请把《蓝框  夜测.csv》移到『归档匣』。", ""), "Bearer scoped-user");
+        String id = pending.conversation().conversationId();
+        var ambiguous = service.plan(new AssistantPlanRequest(
+                "我选『Park 二区』下面的那个『归档匣』。", id), "Bearer scoped-user");
+        assertThat(ambiguous.nextAction()).isEqualTo("wait_for_candidate_selection");
+        assertThat(ambiguous.assistantText()).contains("仍对应多个同名目录").doesNotContain("已经选定");
+        assertThat(ambiguous.semanticFrame().scope()).isEqualTo(pending.semanticFrame().scope());
+        assertThat(ambiguous.actionPlan().bindings().get("targetParent").selectedCandidate()).isNull();
+        assertThat(ambiguous.entities()).containsEntry("target_name", source.name()).doesNotContainKey("source_folder");
+
+        var confirmed = service.plan(new AssistantPlanRequest("好的，确认。", id), "Bearer scoped-user");
+        assertThat(confirmed.nextAction()).isEqualTo("wait_for_candidate_selection");
+        assertThat(confirmed.assistantText()).contains("完整路径").doesNotContain("已经选定");
+        assertThat(confirmed.actionPlan().bindings().get("targetParent").selectedCandidate()).isNull();
+        assertThat(confirmed.interaction().stage()).isEqualTo("NEED_CANDIDATE_SELECTION");
+
+        var selected = service.plan(new AssistantPlanRequest("/总装/Park 二区/归档匣", id), "Bearer scoped-user");
+        assertThat(selected.nextAction()).isEqualTo("wait_for_user_confirmation");
+        assertThat(selected.actionPlan().bindings().get("targetParent").selectedCandidate()).isEqualTo(left);
+        assertThat(selected.actionPlan().bindings().get("sourceCollection").candidates()).containsExactly(source);
+        assertThat(preview.lastRequest.filter()).containsEntry("exactName", source.name()).containsEntry("scope", "all_drive");
+        assertThat(selected.executionReference()).isNull();
+        assertThat(selected.backendActionDraft().executableByBackend()).isFalse();
     }
 
     @Test
