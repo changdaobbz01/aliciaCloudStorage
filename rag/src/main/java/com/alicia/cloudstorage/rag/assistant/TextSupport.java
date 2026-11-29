@@ -78,6 +78,11 @@ final class TextSupport {
                 : name;
     }
 
+    static boolean containsQuotedNodeName(String message, String name) {
+        return message != null && !name.isBlank() && QUOTED_NODE_NAME_PATTERN.matcher(message).results()
+                .anyMatch(token -> unwrapNodeName(token.group()).equals(name));
+    }
+
     static String unwrapNodeNameFromMessage(String message, String value) {
         if (message == null || value.length() < 2 || !message.contains(value)) {
             return value;

@@ -212,7 +212,7 @@ public class BackendActionDraftService {
     }
 
     private CandidateItem selectedCandidate(CandidateBindingResult binding) {
-        if (binding == null || binding.candidates().isEmpty()) {
+        if (binding == null || binding.awaitsSelection() || binding.candidates().isEmpty()) {
             return null;
         }
         if (binding.selectedCandidate() != null) {

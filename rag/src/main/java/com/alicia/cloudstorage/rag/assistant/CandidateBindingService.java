@@ -245,7 +245,7 @@ public class CandidateBindingService {
         if (List.of("DELETE", "RENAME", "SHARE").contains(frame.operation())
                 && !frame.query().nameSurface().isBlank()) {
             return new FileQueryPlanResolver.FileQueryPlan(
-                    FileQueryPlanResolver.NAME_SEARCH,
+                    "RENAME".equals(frame.operation()) ? FileQueryPlanResolver.NAME_EXACT : FileQueryPlanResolver.NAME_SEARCH,
                     semanticScope(frame),
                     frame.query().resultType(),
                     "NAMED_FOLDER".equals(frame.scope().type()) ? frame.scope().folderSurface() : "",
@@ -446,6 +446,10 @@ public class CandidateBindingService {
     }
 
     private QueryRoleAndValue bindingQuery(IntentRouter.IntentDefinition intent, IntentRecognitionResponse response) {
+        if ("rename".equals(intent.actionType())) {
+            Object target = response.entities().get("target_name");
+            return new QueryRoleAndValue("target_name", target == null ? "" : String.valueOf(target));
+        }
         String role = "FOLDER".equalsIgnoreCase(intent.candidateType()) ? "target_folder" : "target_name";
         Object target = response.entities().get(role);
         if (target != null && !String.valueOf(target).isBlank()) {

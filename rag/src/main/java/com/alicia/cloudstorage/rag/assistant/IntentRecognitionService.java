@@ -223,6 +223,10 @@ public class IntentRecognitionService {
                         "rename_instead_of_delete", "file_rename", "NEW_TASK", "RENAME",
                         Map.of("target_name", rename.source().name(), "new_name", rename.newName(),
                                 "result_type", rename.source().resultType())))
+                .or(() -> operationArgumentResolver.deferredQuotedRename(message)
+                        .map(rename -> new ContextualOperationFollowUpGuard.Decision(
+                                "quoted_rename_source", "file_rename", "NEW_TASK", "RENAME",
+                                Map.of("target_name", rename.source().name(), "result_type", rename.source().resultType()))))
                 .or(() -> operationArgumentResolver.directQuotedMove(message)
                         .map(move -> new ContextualOperationFollowUpGuard.Decision(
                                 "quoted_move_arguments", "node_move", "NEW_TASK", "MOVE",

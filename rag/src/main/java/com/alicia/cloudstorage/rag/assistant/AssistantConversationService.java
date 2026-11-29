@@ -193,7 +193,7 @@ public class AssistantConversationService {
                     clientContext
             );
         }
-        if (decision.polishReply()) {
+        if (decision.polishReply() && !requiresRenameSourceChoice(response, candidateBinding)) {
             response = intentRecognitionService.polishGeneratedReply(message, response);
         }
         return saveTurn(conversation, response, message, owner);
@@ -219,7 +219,8 @@ public class AssistantConversationService {
         }
         long started = RecognitionTrace.tick();
         selected = applyCandidateBindingState(selected, decision.selectedBinding());
-        RecognitionTrace.decision(Stage.CANDIDATE_BINDING, Outcome.SELECTED, started, selected);
+        RecognitionTrace.decision(Stage.CANDIDATE_BINDING, decision.selectedBinding().selectedCandidate() == null
+                ? Outcome.NO_MATCH : Outcome.SELECTED, started, selected);
         return applyCollectionPreview(applyActionPlan(selected, clientContext), authorizationHeader);
     }
 
@@ -242,7 +243,7 @@ public class AssistantConversationService {
         if (AssistantFlowPolicy.requiresClarification(response)) {
             return boundResponse;
         }
-        return switch (candidateBinding.status()) {
+        IntentRecognitionResponse withState = switch (candidateBinding.status()) {
             case "missing_folder_scope", "ambiguous_folder_scope" -> intentRecognitionService.withFlowState(
                     boundResponse,
                     "ask_clarification",
@@ -265,6 +266,16 @@ public class AssistantConversationService {
             );
             default -> boundResponse;
         };
+        if (requiresRenameSourceChoice(response, candidateBinding)) {
+            return withState.withAssistantText(candidateBinding.message());
+        }
+        return withState;
+    }
+
+    private boolean requiresRenameSourceChoice(IntentRecognitionResponse response, CandidateBindingResult binding) {
+        return response.actionDraft() != null && "rename".equals(response.actionDraft().type())
+                && (binding.awaitsSelection()
+                || List.of("no_candidates", "missing_folder_scope", "ambiguous_folder_scope").contains(binding.status()));
     }
 
     private IntentRecognitionResponse applyBackendActionDraftState(
@@ -372,6 +383,10 @@ public class AssistantConversationService {
         if (!List.of("delete", "share", "rename").contains(actionType)) {
             return null;
         }
+        if ("rename".equals(actionType) && conversation.focus().candidateBinding() != null
+                && conversation.focus().candidateBinding().awaitsSelection()) {
+            return null;
+        }
 
         if ("selected_candidate".equals(contextResolution.referent()) && contextResolution.selectedIndex() != null) {
             return conversation.focus().selectedBinding(
@@ -424,6 +439,9 @@ public class AssistantConversationService {
                 || response == null
                 || response.actionDraft() == null
                 || !List.of("delete", "move", "rename", "share").contains(response.actionDraft().type())) {
+            return null;
+        }
+        if ("rename".equals(response.actionDraft().type()) && conversation.focus().candidateBinding().awaitsSelection()) {
             return null;
         }
         CandidateItem candidate = candidateForReference(

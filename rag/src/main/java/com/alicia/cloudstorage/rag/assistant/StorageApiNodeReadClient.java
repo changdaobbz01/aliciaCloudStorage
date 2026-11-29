@@ -92,7 +92,7 @@ public class StorageApiNodeReadClient {
             builder.queryParam("parentId", query.parentId());
         }
         if (!query.keyword().isBlank()) {
-            builder.queryParam("keyword", query.keyword());
+            builder.queryParam("keyword", "{keyword}");
         }
         if (!query.type().isBlank()) {
             builder.queryParam("type", query.type());
@@ -101,7 +101,8 @@ public class StorageApiNodeReadClient {
             builder.queryParam("category", query.category());
         }
 
-        JsonNode root = send("storage.nodes", builder.build().encode().toUri(), authorizationHeader);
+        URI uri = builder.encode().buildAndExpand(Map.of("keyword", query.keyword())).toUri();
+        JsonNode root = send("storage.nodes", uri, authorizationHeader);
         List<CandidateItem> items = parseNodeItems(root.path("items"));
         return new StorageApiNodePage(
                 items,

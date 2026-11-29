@@ -318,6 +318,7 @@ final class NonExecutableRequestGuard {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
     private static final String PREVIOUS_TURN = "(?:刚才|刚刚|前面|之前|上一轮)";
+    private static final String OPERATION_REFERENCE = "[这那][个项次条笔]";
     private static final String REFERENCED_OPERATION = "(?:刚说的|" + PREVIOUS_TURN
             + "(?:说的|的|[这那][个项次条])?|[这那][个项次条]|该)"
             + "(?:(?:要|想|打算)?(?:删除|移动|上传|创建|新建|建目录|建文件夹|重命名|改名|分享)"
@@ -339,9 +340,9 @@ final class NonExecutableRequestGuard {
                     + "[.!]*(?:\\s+leave\\s+(?:(?:the\\s+)?(?:file|folder)|it)\\s+(?:right\\s+)?where it is[.!]*)?$",
             Pattern.CASE_INSENSITIVE
     );
-    private static final Pattern CANCELLED_OPERATION_CONFIRMATION = Pattern.compile(
-            "^(?:(?:好|好的|行|可以)[，,]\\s*)?(?:(?:那)?就(?:这样|这么))?确认"
-                    + "(?:执行(?:刚才|之前)(?:的)?(?:这个|那个))?(?:吧)?[。！!]*$"
+    private static final Pattern PENDING_OPERATION_CONFIRMATION = Pattern.compile(
+            "^(?:(?:嗯|好|好的|行|可以)[，,]\\s*)?(?:(?:那)?就(?:这样|这么)?)?确认"
+                    + "(?:(?:执行)?" + PREVIOUS_TURN + "(?:的)?(?:" + OPERATION_REFERENCE + "))?(?:吧)?[。！!]*$"
                     + "|^(?:yes[, ]+)?confirm(?: it)?[.!]*$", Pattern.CASE_INSENSITIVE
     );
     private static final Pattern PAUSE_FOR_QUESTION = Pattern.compile(
@@ -909,8 +910,8 @@ final class NonExecutableRequestGuard {
         return CONTEXTLESS_CONFIRMATION.matcher(message).matches();
     }
 
-    static boolean matchesCancelledOperationConfirmation(String message) {
-        return CANCELLED_OPERATION_CONFIRMATION.matcher(message.strip()).matches();
+    static boolean matchesPendingOperationConfirmation(String message) {
+        return PENDING_OPERATION_CONFIRMATION.matcher(message.strip()).matches();
     }
 
     Optional<Decision> explicitCancellation(String structure, AssistantConversationState conversation) {

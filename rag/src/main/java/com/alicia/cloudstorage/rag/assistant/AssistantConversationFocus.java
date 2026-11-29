@@ -95,10 +95,13 @@ public record AssistantConversationFocus(
     }
 
     public boolean hasSingleCandidateFocus() {
-        return selectedCandidate != null || candidateCount() == 1;
+        return effectiveCandidate() != null;
     }
 
     public CandidateItem effectiveCandidate() {
+        if (candidateBinding != null && candidateBinding.awaitsSelection()) {
+            return null;
+        }
         if (selectedCandidate != null) {
             return selectedCandidate;
         }
@@ -189,6 +192,9 @@ public record AssistantConversationFocus(
     }
 
     private static CandidateItem selectedCandidate(CandidateBindingResult binding) {
+        if (binding.awaitsSelection()) {
+            return null;
+        }
         if (binding.selectedCandidate() != null) {
             return binding.selectedCandidate();
         }

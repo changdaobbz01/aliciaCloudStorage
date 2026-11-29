@@ -14,6 +14,10 @@ import java.util.Objects;
 @Service
 public class StorageApiCandidateSearchClient implements CandidateSearchPort {
 
+    private static final String NODE_SOURCE = "cloud-storage-api:/api/storage/nodes";
+    private static final int RENAME_PAGE_SIZE = 100;
+    private static final int RENAME_PAGE_LIMIT = 3;
+
     private final StorageApiNodeReadClient storageApi;
     private final CandidateQueryPlanner queryPlanner;
 
@@ -49,8 +53,9 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             if (isDirectoryList(request)) {
                 return listDirectory(request);
             }
-            if (isSearchAction(request) && FileQueryPlanResolver.NAME_CONTAINS.equals(request.queryMode())) {
-                return searchNamesContaining(request);
+            if (isRename(request) ||
+                    (isSearchAction(request) && FileQueryPlanResolver.NAME_CONTAINS.equals(request.queryMode()))) {
+                return searchScopedNames(request);
             }
             return "FOLDER".equalsIgnoreCase(request.candidateType())
                     ? searchFolders(request)
@@ -261,9 +266,14 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
     }
 
     private CandidateBindingResult searchNodes(CandidateSearchRequest request) {
+        return searchNodes(request, null, true, storageApi.safeFolderMap(request.authorizationHeader()));
+    }
+
+    private CandidateBindingResult searchNodes(
+            CandidateSearchRequest request, Long parentId, boolean recursive, Map<Long, CandidateItem> folderById
+    ) {
         List<String> queryVariants = queryPlanner.variants(request);
         Map<String, CandidateItem> candidatesByKey = new LinkedHashMap<>();
-        Map<Long, CandidateItem> folderById = storageApi.safeFolderMap(request.authorizationHeader());
         boolean hasMore = false;
         int processedVariants = 0;
 
@@ -273,8 +283,8 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             }
             processedVariants++;
             StorageApiNodePage page = storageApi.searchNodes(new StorageApiNodeQuery(
-                    null,
-                    true,
+                    parentId,
+                    recursive,
                     query,
                     nodeTypeFilter(request),
                     categoryFilter(request),
@@ -285,6 +295,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             ), request.authorizationHeader());
             hasMore = hasMore || page.totalItems() > page.items().size() || page.totalPages() > page.page();
             storageApi.enrichWithPaths(page.items(), folderById).stream()
+                    .filter(candidate -> recursive || Objects.equals(parentId, candidate.parentId()))
                     .filter(candidate -> matchesCandidateType(candidate, request.candidateType()))
                     .filter(candidate -> StorageFileCategory.matches(request.category(), candidate))
                     .forEach(candidate -> candidatesByKey.putIfAbsent(candidateKey(candidate), candidate));
@@ -292,13 +303,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
 
         List<CandidateItem> ranked = rank(candidatesByKey.values().stream().toList(), queryVariants);
         boolean complete = !hasMore && processedVariants == queryVariants.size();
-        List<CandidateItem> exactRenameMatches = complete && "rename".equals(request.actionType())
-                ? ranked.stream()
-                        .filter(candidate -> request.query().equals(candidate.name()) || request.query().equals(candidate.path()))
-                        .toList()
-                : List.of();
-        List<CandidateItem> matches = exactRenameMatches.isEmpty()
-                ? narrowToExactMatches(ranked, queryVariants) : exactRenameMatches;
+        List<CandidateItem> matches = narrowToExactMatches(ranked, queryVariants);
         List<CandidateItem> candidates = matches.stream()
                 .limit(Math.max(1, request.maxResults()))
                 .toList();
@@ -306,28 +311,28 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         return result(
                 request,
                 candidates,
-                "cloud-storage-api:/api/storage/nodes",
+                NODE_SOURCE,
                 CandidateResultPage.unknown(candidates.size(), resultHasMore, "relevance", "")
         );
     }
 
-    private CandidateBindingResult searchNamesContaining(CandidateSearchRequest request) {
+    private CandidateBindingResult searchScopedNames(CandidateSearchRequest request) {
         if (FileQueryPlanResolver.SCOPE_CURRENT.equals(request.scope()) && request.currentFolderId() == null
                 && !List.of("", "/", "根目录").contains(request.currentFolderPath())) {
             return CandidateBindingResult.skipped("missing_folder_scope", "当前目录还未定位，请重新打开目录后再搜索。");
         }
         return switch (request.scope()) {
-            case FileQueryPlanResolver.SCOPE_ALL -> searchNamesContaining(request, null, true,
+            case FileQueryPlanResolver.SCOPE_ALL -> searchScopedNames(request, null, true,
                     storageApi.safeFolderMap(request.authorizationHeader()));
-            case FileQueryPlanResolver.SCOPE_ROOT -> searchNamesContaining(request, null, false, Map.of());
-            case FileQueryPlanResolver.SCOPE_CURRENT -> searchNamesContaining(request, request.currentFolderId(),
+            case FileQueryPlanResolver.SCOPE_ROOT -> searchScopedNames(request, null, false, Map.of());
+            case FileQueryPlanResolver.SCOPE_CURRENT -> searchScopedNames(request, request.currentFolderId(),
                     false, storageApi.safeFolderMap(request.authorizationHeader()));
-            case FileQueryPlanResolver.SCOPE_NAMED_FOLDER -> searchNamesInNamedFolder(request);
+            case FileQueryPlanResolver.SCOPE_NAMED_FOLDER -> searchNamedFolder(request);
             default -> CandidateBindingResult.skipped("missing_folder_scope", "请明确要检索的目录范围。");
         };
     }
 
-    private CandidateBindingResult searchNamesInNamedFolder(CandidateSearchRequest request) {
+    private CandidateBindingResult searchNamedFolder(CandidateSearchRequest request) {
         if (request.targetFolder().isBlank()) {
             return CandidateBindingResult.skipped("missing_folder_scope", "请补充要检索的目录名称或路径。");
         }
@@ -336,19 +341,24 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         String target = request.targetFolder();
         List<CandidateItem> matches = storageApi.enrichWithPaths(folders, folderById).stream()
                 .filter(folder -> folder.nodeId() != null)
-                .filter(folder -> target.equalsIgnoreCase(folder.name()) || target.equalsIgnoreCase(folder.path()))
+                .filter(folder -> isRename(request)
+                        ? target.equals(folder.name()) || target.equals(folder.path())
+                        : target.equalsIgnoreCase(folder.name()) || target.equalsIgnoreCase(folder.path()))
                 .limit(2)
                 .toList();
         return switch (matches.size()) {
             case 0 -> CandidateBindingResult.skipped("missing_folder_scope", "找不到指定的目录，请核对目录名称或路径。");
-            case 1 -> searchNamesContaining(request, matches.getFirst().nodeId(), false, folderById);
+            case 1 -> searchScopedNames(request, matches.getFirst().nodeId(), false, folderById);
             default -> CandidateBindingResult.skipped("ambiguous_folder_scope", "有多个同名目录，请补充完整目录路径。");
         };
     }
 
-    private CandidateBindingResult searchNamesContaining(
+    private CandidateBindingResult searchScopedNames(
             CandidateSearchRequest request, Long parentId, boolean recursive, Map<Long, CandidateItem> folderById
     ) {
+        if (isRename(request)) {
+            return searchRenameSource(request, parentId, recursive, folderById);
+        }
         StorageApiNodePage page = storageApi.searchNodes(new StorageApiNodeQuery(
                 parentId, recursive, request.query(), nodeTypeFilter(request), categoryFilter(request),
                 1, request.maxResults(), "updatedAt", "desc"
@@ -361,8 +371,88 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
                 .filter(candidate -> candidate.name().toLowerCase(Locale.ROOT).contains(clue))
                 .toList();
         boolean hasMore = page.totalItems() > page.items().size() || page.totalPages() > page.page();
-        return searchResult(request, candidates, "cloud-storage-api:/api/storage/nodes",
+        return searchResult(request, candidates, NODE_SOURCE,
                 CandidateResultPage.unknown(candidates.size(), hasMore, "updatedAt", "desc"));
+    }
+
+    private CandidateBindingResult searchRenameSource(
+            CandidateSearchRequest request, Long parentId, boolean recursive, Map<Long, CandidateItem> folderById
+    ) {
+        String source = request.query();
+        int separator = source.lastIndexOf('/');
+        String keyword = source.substring(separator + 1);
+        String fullPath = source.startsWith("/") ? source : "/" + source;
+        if (keyword.isBlank()) {
+            return CandidateBindingResult.skipped("no_candidates", "请用原文件的完整名称或路径重新发起改名。");
+        }
+
+        Map<Long, CandidateItem> exact = new LinkedHashMap<>();
+        boolean complete = false;
+        for (int number = 1; number <= RENAME_PAGE_LIMIT; number++) {
+            StorageApiNodePage page = storageApi.searchNodes(new StorageApiNodeQuery(
+                    parentId, recursive, keyword, nodeTypeFilter(request), categoryFilter(request),
+                    number, RENAME_PAGE_SIZE, "updatedAt", "desc"
+            ), request.authorizationHeader());
+            if (page.page() != number) {
+                break;
+            }
+            storageApi.enrichWithPaths(page.items(), folderById).stream()
+                    .filter(candidate -> candidate.nodeId() != null)
+                    .filter(candidate -> recursive || Objects.equals(parentId, candidate.parentId()))
+                    .filter(candidate -> matchesCandidateType(candidate, request.candidateType()))
+                    .filter(candidate -> StorageFileCategory.matches(request.category(), candidate))
+                    .filter(candidate -> keyword.equals(candidate.name()))
+                    .filter(candidate -> separator < 0 || matchesRenamePath(candidate, fullPath, folderById))
+                    .forEach(candidate -> exact.putIfAbsent(candidate.nodeId(), candidate));
+            complete = page.totalPages() <= number
+                    && page.totalItems() <= (long) (number - 1) * page.size() + page.items().size();
+            if (complete || exact.size() > request.maxResults()) {
+                break;
+            }
+        }
+
+        List<CandidateItem> candidates = exact.values().stream().limit(request.maxResults()).toList();
+        if (complete && exact.size() == 1) {
+            return operationBindingResult(request, candidates, NODE_SOURCE,
+                    CandidateResultPage.exact(1, 1, "updatedAt", "desc"));
+        }
+        if (!candidates.isEmpty()) {
+            CandidateResultPage pageInfo = complete
+                    ? CandidateResultPage.exact(exact.size(), candidates.size(), "updatedAt", "desc")
+                    : CandidateResultPage.unknown(candidates.size(), true, "updatedAt", "desc");
+            String message = complete
+                    ? "找到多个完整名称相同的文件。请按路径选择要改名的文件。"
+                    : "暂时无法确认文件名是否唯一。请按路径选择候选，或提供完整文件路径。";
+            return new CandidateBindingResult("multiple_candidates", NODE_SOURCE, source, request.candidateType(),
+                    candidates, message, null, null, pageInfo);
+        }
+
+        if (!complete) {
+            return CandidateBindingResult.skipped("no_candidates", "暂时无法确认候选范围，请用原文件的完整路径重新发起改名。");
+        }
+        CandidateBindingResult suggestions = searchNodes(request, parentId, recursive, folderById);
+        if (suggestions.candidates().isEmpty()) {
+            return CandidateBindingResult.skipped("no_candidates", "没有找到完整名称匹配的文件。请用准确的文件名或完整路径重新发起改名。");
+        }
+        return new CandidateBindingResult("multiple_candidates", NODE_SOURCE, source, request.candidateType(),
+                suggestions.candidates(), "没有找到完整名称匹配的文件。请选择候选，或用准确的文件名或路径重新发起改名。",
+                null, null, suggestions.pageInfo());
+    }
+
+    private boolean matchesRenamePath(CandidateItem candidate, String fullPath, Map<Long, CandidateItem> folderById) {
+        if (!fullPath.equals(candidate.path())) {
+            return false;
+        }
+        if (candidate.parentId() == null) {
+            return true;
+        }
+        CandidateItem rootFolder = candidate.breadcrumbs().isEmpty()
+                ? null : folderById.get(candidate.breadcrumbs().getFirst().nodeId());
+        return rootFolder != null && rootFolder.parentId() == null;
+    }
+
+    private boolean isRename(CandidateSearchRequest request) {
+        return "rename".equals(request.actionType());
     }
 
     private CandidateBindingResult searchFolders(CandidateSearchRequest request) {

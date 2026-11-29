@@ -120,7 +120,7 @@ public class SemanticFrameResolver {
         rawFrame = reconcileMutationTarget(rawFrame, response, message);
         rawFrame = applyOperationArguments(message, rawFrame, response, conversation);
         rawFrame = alignCompletedStructuredIntent(rawFrame, response);
-        return normalizeResolvableSlotClarification(validate(rawFrame, response, clientContext));
+        return normalizeResolvableSlotClarification(validate(rawFrame, response, clientContext, message, conversation));
     }
 
     private SemanticFrame applySearchCorrection(
@@ -1046,12 +1046,16 @@ public class SemanticFrameResolver {
     private SemanticFrame validate(
             SemanticFrame frame,
             IntentRecognitionResponse response,
-            AssistantClientContext clientContext
+            AssistantClientContext clientContext,
+            String message,
+            AssistantConversationState conversation
     ) {
         String relation = allowed(frame.relation(), RELATIONS, "NEW_TASK");
         String operation = allowed(frame.operation(), OPERATIONS, operationFor(response));
         String mode = allowed(frame.query().mode(), QUERY_MODES, "NONE");
-        String nameSurface = cleanReferentialObjectSuffix(frame.query().nameSurface());
+        String name = frame.query().nameSurface();
+        String nameSurface = "RENAME".equals(operation) && literalRenameSource(name, message, response, conversation)
+                ? name : cleanReferentialObjectSuffix(name);
         String resultType = allowed(frame.query().resultType(), RESULT_TYPES, "ANY");
         if ("ANY".equals(resultType)
                 && !"LIST_CHILDREN".equals(mode)
@@ -1345,6 +1349,19 @@ public class SemanticFrameResolver {
             case "十" -> 10;
             default -> Integer.parseInt(value);
         };
+    }
+
+    private boolean literalRenameSource(String name, String message, IntentRecognitionResponse response,
+                                        AssistantConversationState conversation) {
+        if (TextSupport.containsQuotedNodeName(message, name)) {
+            return true;
+        }
+        return !name.isBlank() && conversation != null && response != null
+                && "file_rename".equals(conversation.pendingIntentId())
+                && conversation.pendingSlots().equals(List.of("new_name"))
+                && name.equals(conversation.entities().get("target_name"))
+                && name.equals(response.entities().get("target_name"))
+                && response.entities().containsKey("new_name");
     }
 
     private String cleanReferentialObjectSuffix(String value) {

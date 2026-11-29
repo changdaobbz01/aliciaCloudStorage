@@ -58,6 +58,10 @@ public record CandidateBindingResult(
         return new CandidateBindingResult(status, "", "", "", List.of(), message);
     }
 
+    public boolean awaitsSelection() {
+        return "multiple_candidates".equals(status) || "candidate_selection_out_of_range".equals(status);
+    }
+
     public CandidateBindingResult select(int zeroBasedIndex) {
         if (zeroBasedIndex < 0 || zeroBasedIndex >= candidates.size()) {
             return new CandidateBindingResult(

@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -13,6 +14,8 @@ import static com.alicia.cloudstorage.rag.assistant.RecognitionTrace.Stage;
 
 @Service
 final class AssistantSemanticOrchestrator {
+    private static final Set<String> ACKNOWLEDGEMENTS = Set.of("好", "好的", "嗯", "行", "ok", "okay", "yes");
+
     private final IntentRecognitionService recognition;
     private final IntentRouter intentRouter;
     private final CandidateSelectionService candidateSelection;
@@ -21,6 +24,7 @@ final class AssistantSemanticOrchestrator {
     private final NavigationOperationResolver navigation;
     private final ExecutableConstraintGuard constraints;
     private final PendingSlotResolutionService pendingSlots = new PendingSlotResolutionService();
+    private final OperationArgumentResolver operationArguments = new OperationArgumentResolver();
     private final Set<String> confirmMessages;
 
     AssistantSemanticOrchestrator(
@@ -54,7 +58,8 @@ final class AssistantSemanticOrchestrator {
         Outcome outcome = switch (decision.kind()) {
             case CURRENT_TURN -> Outcome.OBSERVED;
             case BLOCKED -> Outcome.BLOCKED;
-            case CANDIDATE_SELECTION -> Outcome.SELECTED;
+            case CANDIDATE_SELECTION -> decision.selectedBinding().selectedCandidate() == null
+                    ? Outcome.NO_MATCH : Outcome.SELECTED;
             case CONFIRMATION -> Outcome.CONTINUED;
             case SLOT_FILL -> Outcome.SLOT_FILLED;
             case CONTEXT_REPLY -> Outcome.OBSERVED;
@@ -75,9 +80,10 @@ final class AssistantSemanticOrchestrator {
         boolean polish = deterministicReason != null;
         RecognitionTrace.mark(Stage.ROUTING, polish ? Outcome.LOCAL : Outcome.OBSERVED, started);
 
-        boolean confirm = confirmMessages.contains(normalizeControl(message));
+        String control = normalizeControl(message);
+        boolean confirm = confirmMessages.contains(control);
         if (!reset && "CANCELLATION".equals(conversation.semanticFrame().relation())
-                && (confirm || NonExecutableRequestGuard.matchesCancelledOperationConfirmation(message))) {
+                && (confirm || NonExecutableRequestGuard.matchesPendingOperationConfirmation(message))) {
             var acknowledgement = recognition.cancelledOperationResponse(message);
             return new Decision(acknowledgement, Kind.BLOCKED, null, null, false);
         }
@@ -89,6 +95,17 @@ final class AssistantSemanticOrchestrator {
             pending = pending.withSemanticFrame(pending.semanticFrame(), pending.entities(),
                     new ActionDraft("none", Map.of(), false)).withSemanticClarification(pending.semanticFrame());
             return new Decision(pending, Kind.BLOCKED, null, null, false);
+        }
+        boolean hasPendingAction = hasPendingAction(conversation);
+        CandidateBindingResult pendingBinding = conversation.candidateBinding();
+        boolean awaitingRenameSource = hasPendingAction && !reset
+                && "rename".equals(conversation.pendingActionDraft().type())
+                && pendingBinding != null && pendingBinding.awaitsSelection();
+        if (awaitingRenameSource && (event == null || !event.isCandidateSelection())
+                && (confirm || ACKNOWLEDGEMENTS.contains(control.toLowerCase(Locale.ROOT))
+                || NonExecutableRequestGuard.matchesGenericConfirmation(message.strip())
+                || NonExecutableRequestGuard.matchesPendingOperationConfirmation(message))) {
+            return keepRenameSourcePending(message, conversation, pendingBinding);
         }
         IntentRecognitionResponse proposal = recognition.recognize(message, conversation, clientContext, deterministicReason);
         if (unsupported && "non_executable_guard:unsupported_exclusion_remainder".equals(proposal.reason())) {
@@ -111,22 +128,13 @@ final class AssistantSemanticOrchestrator {
         }
 
         started = RecognitionTrace.tick();
-        boolean hasPendingAction = hasPendingAction(conversation);
         var selection = hasPendingAction && conversation.candidateBinding() != null
                 && !conversation.candidateBinding().candidates().isEmpty() && !reset
                 ? candidateSelection.select(conversation.candidateBinding(), message, event)
                 : CandidateSelectionService.SelectionAttempt.notMatched();
         RecognitionTrace.mark(Stage.CANDIDATE_SELECTION, selection.matched() ? Outcome.SELECTED : Outcome.NO_MATCH, started);
         if (selection.matched()) {
-            IntentRecognitionResponse selected = restore(conversation, base, "用户选择了上一轮候选。");
-            if (!collections.isScopedCollection(selected)) {
-                CandidateBindingResult binding = selection.candidateBinding();
-                SemanticFrame frame = conversation.semanticFrame().forCandidateSelection(
-                        binding.selectedCandidate(), selectedCandidateIndex(binding));
-                selected = selected.withSemanticFrame(frame, selected.entities(), selected.actionDraft());
-            }
-            return validateContinuation(message, clientContext, selected, Kind.CANDIDATE_SELECTION,
-                    selection.candidateBinding(), null, false);
+            return continueCandidateSelection(message, conversation, clientContext, base, selection);
         }
 
         started = RecognitionTrace.tick();
@@ -162,6 +170,10 @@ final class AssistantSemanticOrchestrator {
                 response = fillSlots(conversation, base, resolution);
             }
         }
+        if (awaitingRenameSource && response.actionDraft() != null && "rename".equals(response.actionDraft().type())
+                && !hasLiteralRenameSource(message, response)) {
+            return keepRenameSourcePending(message, conversation, pendingBinding);
+        }
         RecognitionTrace.decision(Stage.PENDING_INTENT, switch (kind) {
             case CONFIRMATION -> Outcome.CONTINUED;
             case SLOT_FILL -> Outcome.SLOT_FILLED;
@@ -169,6 +181,48 @@ final class AssistantSemanticOrchestrator {
         }, started, response);
         return kind == Kind.CURRENT_TURN ? new Decision(response, kind, null, context, polish)
                 : validateContinuation(message, clientContext, response, kind, null, context, polish);
+    }
+
+    private Decision keepRenameSourcePending(String message, AssistantConversationState conversation,
+                                             CandidateBindingResult binding) {
+        var local = recognition.recognizeLocal(message, "local_guard:rename_source_selection_required");
+        var pending = restore(conversation, local, binding.message());
+        return new Decision(pending, Kind.CANDIDATE_SELECTION, binding, null, false);
+    }
+
+    private boolean hasLiteralRenameSource(String message, IntentRecognitionResponse response) {
+        String source = response.semanticFrame().query().nameSurface();
+        return operationArguments.resolve(message, "RENAME")
+                .map(OperationArgumentResolver.Resolution::source)
+                .filter(argument -> argument.nameKind() == OperationArgumentResolver.NameKind.EXPLICIT
+                        || argument.nameKind() == OperationArgumentResolver.NameKind.LEXICAL)
+                .filter(argument -> !source.isBlank() && source.equals(argument.name()))
+                .isPresent();
+    }
+
+    private Decision continueCandidateSelection(String message, AssistantConversationState conversation,
+                                                AssistantClientContext clientContext, IntentRecognitionResponse base,
+                                                CandidateSelectionService.SelectionAttempt selection) {
+        CandidateBindingResult binding = selection.candidateBinding();
+        String reason = binding.selectedCandidate() == null ? "上一轮候选尚未唯一匹配。" : "用户选择了上一轮候选。";
+        IntentRecognitionResponse response = restore(conversation, base, reason);
+        if (!collections.isScopedCollection(response)) {
+            SemanticFrame frame = conversation.semanticFrame().forCandidateSelection(
+                    binding.selectedCandidate(), selectedCandidateIndex(binding));
+            CandidateItem selected = binding.selectedCandidate();
+            ActionDraft draft = response.actionDraft();
+            if (selected != null && draft != null && "rename".equals(draft.type())) {
+                var entities = new java.util.LinkedHashMap<>(response.entities());
+                entities.put("target_name", selected.name());
+                var parameters = new java.util.LinkedHashMap<>(draft.parameters());
+                parameters.put("target_name", selected.name());
+                response = response.withSemanticFrame(frame, Map.copyOf(entities),
+                        new ActionDraft(draft.type(), Map.copyOf(parameters), draft.needsBackendBinding()));
+            } else {
+                response = response.withSemanticFrame(frame, response.entities(), draft);
+            }
+        }
+        return validateContinuation(message, clientContext, response, Kind.CANDIDATE_SELECTION, binding, null, false);
     }
 
     private Decision validateContinuation(String message, AssistantClientContext clientContext,

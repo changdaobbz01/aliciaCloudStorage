@@ -154,7 +154,7 @@ final class OperationArgumentResolver {
             case "DELETE" -> parseSingleSource(text, normalizedOperation, this::deleteSource);
             case "MOVE" -> parseMove(moveArgumentsFor(message));
             case "RENAME" -> renameInsteadOfDelete(message).or(() -> quotedRename(message))
-                    .or(() -> quotedRenameMissingName(text)).or(() -> parseRename(text));
+                    .or(() -> deferredQuotedRename(message)).or(() -> parseRename(text));
             case "UPLOAD" -> parseUpload(text);
             default -> Optional.empty();
         };
@@ -206,12 +206,15 @@ final class OperationArgumentResolver {
                 : Optional.of(resolution("RENAME", source, Destination.empty(), newName, false));
     }
 
-    private Optional<Resolution> quotedRenameMissingName(String text) {
+    Optional<Resolution> deferredQuotedRename(String message) {
+        String text = normalize(message);
         Matcher command = QUOTED_RENAME_SOURCE.matcher(text);
         if (!command.find() || (command.end() != text.length() && !defersOperationName(text.substring(command.end())))) {
             return Optional.empty();
         }
-        return Optional.of(resolution("RENAME", parseNodeSelector(command.group("source")), Destination.empty(), "", false));
+        NodeSelector source = parseNodeSelector(command.group("source"));
+        return source.name().isBlank() ? Optional.empty()
+                : Optional.of(resolution("RENAME", source, Destination.empty(), "", false));
     }
 
     static boolean defersOperationName(String message) {

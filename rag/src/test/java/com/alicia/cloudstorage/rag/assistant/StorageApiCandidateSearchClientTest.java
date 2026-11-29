@@ -34,6 +34,52 @@ class StorageApiCandidateSearchClientTest {
         assertThat(result.status()).isEqualTo(status);
         assertThat(result.candidates()).extracting(CandidateItem::nodeId)
                 .containsExactlyElementsOf(duplicate ? List.of(21L, 23L) : List.of(21L));
+        assertThat(storage.nodeQueries()).extracting(StorageApiNodeQuery::keyword).containsExactly(literal);
+    }
+
+    @Test
+    void renameRequiresExplicitSelectionEvenWhenOnlyOneSimilarFileIsFound() {
+        String literal = "‘归档’  清单.PDF";
+        var neighbor = new CandidateItem(24L, null, "归档’  清单.PDF", "FILE", 0L, "", "", "");
+        var storage = FakeStorageApiNodeReadClient.withNodeResults(Map.of(
+                literal, List.of(neighbor), TextSupport.sanitizeNodeName(literal), List.of(neighbor)));
+        var client = new StorageApiCandidateSearchClient(storage);
+
+        var result = client.search(new CandidateSearchRequest("file_rename", "rename", "FILE",
+                "target_name", literal, 5, "Bearer test"));
+
+        assertThat(result.status()).isEqualTo("multiple_candidates");
+        assertThat(result.selectedCandidate()).isNull();
+        assertThat(result.candidates()).containsExactly(neighbor);
+        assertThat(result.message()).contains("没有找到完整名称匹配");
+    }
+
+    @Test
+    void renameChecksLaterPagesAndDoesNotAssumeAnIncompleteResultIsUnique() {
+        String literal = "“内审”  封样.pdf";
+        var first = new CandidateItem(25L, null, literal, "FILE", 0L, "", "", "");
+        var second = new CandidateItem(26L, 10L, literal, "FILE", 0L, "", "", "");
+        var request = new CandidateSearchRequest("file_rename", "rename", "FILE", literal, 5, "Bearer test");
+        var storage = new FakeStorageApiNodeReadClient(Map.of(), Map.of(), List.of()) {
+            @Override
+            public StorageApiNodePage searchNodes(StorageApiNodeQuery query, String authorizationHeader) {
+                assertThat(query.keyword()).isEqualTo(literal);
+                return new StorageApiNodePage(List.of(query.page() == 1 ? first : second),
+                        101, query.page(), query.size(), 2);
+            }
+        };
+        var paged = new StorageApiCandidateSearchClient(storage).search(request);
+        assertThat(paged.status()).isEqualTo("multiple_candidates");
+        assertThat(paged.candidates()).containsExactly(first, second);
+        assertThat(paged.pageInfo().hasMore()).isFalse();
+
+        var incomplete = FakeStorageApiNodeReadClient.withPagedNodeResults(
+                Map.of(literal, List.of(first)), Map.of(literal, 301L));
+        var result = new StorageApiCandidateSearchClient(incomplete).search(request);
+        assertThat(result.status()).isEqualTo("multiple_candidates");
+        assertThat(result.candidates()).containsExactly(first);
+        assertThat(result.selectedCandidate()).isNull();
+        assertThat(result.pageInfo().hasMore()).isTrue();
     }
 
     @Test

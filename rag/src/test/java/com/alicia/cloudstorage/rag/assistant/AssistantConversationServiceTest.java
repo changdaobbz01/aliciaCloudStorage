@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -27,6 +28,71 @@ class AssistantConversationServiceTest {
     private RagConfigLoader configLoader;
     private IntentRouter intentRouter;
     private IntentRecognitionService intentRecognitionService;
+
+    @Test
+    void confirmationCannotLetTheModelReplaceAnUnselectedRenameSource() {
+        String requested = "雾灯  账样.pdf";
+        String similar = "雾灯 账样.pdf";
+        String newName = "雾灯跟进.pdf";
+        String unfamiliarConfirmation = "嗯哼照办";
+        List<String> confirmations = List.of(
+                "好的，确认。", "确认", "嗯，确认吧。", "好，那就确认。", "请确认并执行。", "Yes, confirm it.", "好的。");
+        var candidate = new CandidateItem(299305L, null, similar, "FILE", 0L, "pdf", "", "");
+        var modelCalls = new AtomicInteger();
+        IntentModelClient model = message -> {
+            if (!confirmations.contains(message) && !unfamiliarConfirmation.equals(message)) {
+                return Optional.empty();
+            }
+            modelCalls.incrementAndGet();
+            return Optional.of(new IntentModelClient.ModelIntentResult(
+                    "deepseek", "deepseek-v4-flash", "test", "intent_recognition_v1",
+                    Map.of("intent_id", "file_rename", "confidence", 0.98,
+                            "entities", Map.of("target_name", similar, "new_name", newName),
+                            "semantic_frame", Map.of(
+                                    "schema_version", "semantic_frame_v2", "operation", "RENAME", "relation", "NEW_TASK",
+                                    "query", Map.of("mode", "NAME_EXACT", "result_type", "FILE", "name_surface", similar)))
+            ));
+        };
+        var service = conversationServiceWith(
+                request -> requested.equals(request.query())
+                        ? new CandidateBindingResult("multiple_candidates", "test", requested, "FILE",
+                                List.of(candidate), "请选择要改名的文件。")
+                        : new CandidateBindingResult("single_candidate", "test", request.query(), "FILE",
+                                List.of(candidate), "找到一个精确匹配。"),
+                request -> CollectionPreviewResult.skipped("not_requested", ""),
+                new IntentRecognitionService(model, intentRouter, configLoader));
+
+        var pending = service.plan(new AssistantPlanRequest(
+                "把『" + requested + "』改为『" + newName + "』。", ""), "Bearer test");
+        assertThat(pending.nextAction()).isEqualTo("wait_for_candidate_selection");
+        assertThat(pending.actionPlan().steps()).isEmpty();
+
+        for (String confirmation : confirmations) {
+            assertRenameSourcePending(service.plan(new AssistantPlanRequest(
+                    confirmation, pending.conversation().conversationId()), "Bearer test"), candidate);
+        }
+        assertThat(modelCalls).hasValue(0);
+        assertRenameSourcePending(service.plan(new AssistantPlanRequest(
+                unfamiliarConfirmation, pending.conversation().conversationId()), "Bearer test"), candidate);
+        assertThat(modelCalls).hasValue(1);
+
+        var selected = service.plan(new AssistantPlanRequest("第一个", pending.conversation().conversationId()), "Bearer test");
+        assertThat(selected.candidateBinding().selectedCandidate()).isEqualTo(candidate);
+        assertThat(selected.actionPlan().steps()).singleElement().satisfies(step -> {
+            assertThat(step.action()).isEqualTo("node.rename");
+            assertThat(step.params()).containsExactlyInAnyOrderEntriesOf(Map.of("nodeId", 299305L, "name", newName));
+        });
+    }
+
+    private static void assertRenameSourcePending(IntentRecognitionResponse response, CandidateItem candidate) {
+        assertThat(response.nextAction()).isEqualTo("wait_for_candidate_selection");
+        assertThat(response.candidateBinding().selectedCandidate()).isNull();
+        assertThat(response.candidateBinding().candidates()).containsExactly(candidate);
+        assertThat(response.actionPlan().steps()).isEmpty();
+        assertThat(response.assistantText()).contains("请选择");
+        assertThat(response.interaction().stage()).isEqualTo("NEED_CANDIDATE_SELECTION");
+        assertThat(response.executionReference()).isNull();
+    }
 
     @Test
     void withdrawalAndNegationClearDraftsAndCannotBeResumedByVagueConfirmation() {
@@ -245,9 +311,15 @@ class AssistantConversationServiceTest {
         assertNoMutationPlan(response);
     }
 
-    @Test
-    void deferredRenameRetainsBothLiteralNamesDespiteTruncatedModelArguments() {
-        String source = "「签收  副本」.PDF";
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "「签收  副本」.PDF|我要给『%s』改名，新名字等下再给你。|新名字是『%s』。",
+            "「签收  副本」.PDF|《%s》需要改名，新名字我还没给。|给它换这个名字『%s』。",
+            "“红标”  采样稿.pdf|先给『%s』改名，新文件名下一轮再说。|改为『%s』。"
+    })
+    void deferredRenameRetainsBothLiteralNamesDespiteTruncatedModelArguments(
+            String source, String firstMessage, String followUp
+    ) {
         String newName = "“签收，  改名为审计”.PDF";
         IntentModelClient model = ignored -> Optional.of(new IntentModelClient.ModelIntentResult(
                 "deepseek", "deepseek-v4-flash", "test", "intent_recognition_v1",
@@ -257,18 +329,18 @@ class AssistantConversationServiceTest {
                 request -> CollectionPreviewResult.skipped("not_requested", "测试环境不执行集合预览。"),
                 new IntentRecognitionService(model, intentRouter, configLoader));
         var pending = service.plan(new AssistantPlanRequest(
-                "我要给『" + source + "』改名，新名字等下再给你。", ""), "Bearer token");
+                firstMessage.formatted(source), ""), "Bearer token");
         assertThat(pending.missingSlots()).containsExactly("new_name");
         assertThat(pending.entities()).containsEntry("target_name", source).doesNotContainKey("new_name");
         assertThat(pending.semanticFrame().query().nameSurface()).isEqualTo(source);
         assertNoMutationPlan(pending);
 
         var ready = service.plan(new AssistantPlanRequest(
-                "新名字是『" + newName + "』。", pending.conversation().conversationId()), "Bearer token");
+                followUp.formatted(newName), pending.conversation().conversationId()), "Bearer token");
         assertThat(ready.actionDraft().parameters()).containsEntry("target_name", source).containsEntry("new_name", newName);
         assertThat(ready.semanticFrame().query().nameSurface()).isEqualTo(source);
         assertThat(ready.actionPlan().steps()).singleElement()
-                .satisfies(step -> assertThat(step.params()).containsEntry("name", newName));
+                .satisfies(step -> assertThat(step.params()).containsEntry("name", newName).containsEntry("nodeId", 82602L));
         assertThat(ready.executionReference()).isNull();
     }
 

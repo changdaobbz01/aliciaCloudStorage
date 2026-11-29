@@ -13,6 +13,7 @@ final class PendingSlotResolutionService {
     private static final int MAX_SLOT_VALUE_LENGTH = 255;
     private static final Pattern QUOTED_RENAME_VALUE = Pattern.compile(
             "^(?:(?:那就|就|那)\\s*)?(?:(?:新(?:文件)?名(?:字|称)?|名称|名字)(?:就)?(?:是|为|用|叫做?|改成|改为)"
+                    + "|给(?:它|这个文件|该文件)换(?:这个|一个|个)?(?:新)?(?:名字|名称)"
                     + "|改成|改为|重命名为|命名为|叫做?)?\\s*(" + TextSupport.QUOTED_NODE_NAME + ")\\.?$"
     );
     private static final Pattern RENAME_VALUE = Pattern.compile(
