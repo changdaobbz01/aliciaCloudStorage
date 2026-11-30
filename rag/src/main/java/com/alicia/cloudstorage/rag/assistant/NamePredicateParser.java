@@ -15,6 +15,10 @@ final class NamePredicateParser {
     private static final String SEARCH_PREDICATE_PREFIX =
             "(?:文件(?:的)?名(?:称|字)?|名字|名称|name)(?:里面|中|里|内)?\\s*"
                     + "(?:带有|带着|带|包含有|包含|含有|含|有|出现|沾着|contains)\\s*";
+    private static final Pattern SEARCH_EXACT_NAME = Pattern.compile(
+            "(?:文件(?:的)?名(?:称|字)?|名字|名称|name)\\s*"
+                    + "(?:正好是|恰好是|完全等于|等于|精确匹配|exactly)\\s*("
+                    + TextSupport.QUOTED_NODE_NAME + ")" + RESULT_TYPE_SUFFIX, Pattern.CASE_INSENSITIVE);
     private static final String CHARACTER_COUNT = "\\s*(?:这|那)[一二两三四五六七八九十几0-9]+(?:个)?(?:字|字符)";
     private static final String UNQUOTED_CLUE = "[^\\s，。,.!?！？；;“”‘’\"'《》「」『』]+?";
     private static final List<Pattern> SEARCH_NAME_CONTAINS_PATTERNS = List.of(
@@ -49,11 +53,12 @@ final class NamePredicateParser {
     }
 
     static Optional<NamePredicate> parse(String message) {
-        return parse(message, NAME_CONTAINS_PATTERNS, false);
+        return parse(message, NAME_CONTAINS_PATTERNS, false, "NAME_CONTAINS");
     }
 
     static Optional<NamePredicate> parseSearch(String message) {
-        return parse(message, SEARCH_NAME_CONTAINS_PATTERNS, true);
+        return parse(message, List.of(SEARCH_EXACT_NAME), true, "NAME_EXACT")
+                .or(() -> parse(message, SEARCH_NAME_CONTAINS_PATTERNS, true, "NAME_CONTAINS"));
     }
 
     static boolean explicitlyRequestsSearch(String message) {
@@ -61,7 +66,7 @@ final class NamePredicateParser {
         return SEARCH_COMMAND.matcher(structural).find() && !MUTATION_COMMAND.matcher(structural).find();
     }
 
-    private static Optional<NamePredicate> parse(String message, List<Pattern> patterns, boolean search) {
+    private static Optional<NamePredicate> parse(String message, List<Pattern> patterns, boolean search, String mode) {
         String text = message == null ? "" : message;
         for (Pattern pattern : patterns) {
             Matcher matcher = pattern.matcher(text);
@@ -76,7 +81,7 @@ final class NamePredicateParser {
                 if (!value.isBlank()) {
                     String resultText = search ? TextSupport.maskQuotedNodeNames(text) : text;
                     return Optional.of(new NamePredicate(
-                            value, resultType(resultText, matcher.group(2)), matcher.start(), matcher.end()));
+                            mode, value, resultType(resultText, matcher.group(2)), matcher.start(), matcher.end()));
                 }
             }
         }
@@ -102,6 +107,6 @@ final class NamePredicateParser {
         return "ANY";
     }
 
-    record NamePredicate(String value, String resultType, int start, int end) {
+    record NamePredicate(String mode, String value, String resultType, int start, int end) {
     }
 }

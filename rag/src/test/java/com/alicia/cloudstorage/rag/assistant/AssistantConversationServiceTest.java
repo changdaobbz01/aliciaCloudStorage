@@ -2178,6 +2178,172 @@ class AssistantConversationServiceTest {
     }
 
     @Test
+    void keepsLiteralSearchArgumentsWhenChangingScope() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return CandidateBindingResult.skipped("no_candidates", "");
+        });
+        var first = service.plan(new AssistantPlanRequest("仅在根目录找文件名里有『回声  目录』的文件。", ""), "Bearer test");
+        var second = service.plan(new AssistantPlanRequest("还是同样的关键词，改查当前文件夹。",
+                first.conversation().conversationId()), "Bearer test");
+        var third = service.plan(new AssistantPlanRequest("还是这个名称线索，这次查整个云盘。",
+                second.conversation().conversationId()), "Bearer test");
+
+        assertThat(third.entities()).containsEntry("target_name", "回声  目录");
+        assertThat(requests).extracting(CandidateSearchRequest::scope).containsExactly("root", "current", "all");
+        assertThat(requests).allSatisfy(request -> {
+            assertThat(request.query()).isEqualTo("回声  目录");
+            assertThat(request.candidateType()).isEqualTo("FILE");
+            assertThat(request.queryMode()).isEqualTo("name_contains");
+        });
+    }
+
+    @Test
+    void searchPolitenessDoesNotInventAFolderScope() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return CandidateBindingResult.skipped("no_candidates", "");
+        });
+        service.plan(new AssistantPlanRequest("帮我找下，名字里面带“测试”的文件夹。", ""), "Bearer test");
+
+        assertThat(requests).singleElement().satisfies(request -> {
+            assertThat(request.scope()).isEqualTo("all");
+            assertThat(request.query()).isEqualTo("测试");
+            assertThat(request.targetFolder()).isBlank();
+        });
+    }
+
+    @Test
+    void preservesSearchClueWhileRequestingTheFullFolderPath() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return request.targetFolder().startsWith("/")
+                    ? CandidateBindingResult.skipped("search_results_ready", "找到匹配文件。")
+                    : CandidateBindingResult.skipped("ambiguous_folder_scope", "请补充完整目录路径。");
+        });
+        var pending = service.plan(new AssistantPlanRequest("只在『批签台』里查文件名包含『装夹底图』的文件。", ""), "Bearer test");
+        assertThat(pending.nextAction()).isEqualTo("ask_clarification");
+        var repeated = service.plan(new AssistantPlanRequest("就是那个『批签台』，继续找刚才说的文件。",
+                pending.conversation().conversationId()), "Bearer test");
+        assertThat(repeated.nextAction()).isEqualTo("ask_clarification");
+        var resolved = service.plan(new AssistantPlanRequest("只查『/夜班柜/批签台』里符合刚才线索的文件。",
+                repeated.conversation().conversationId()), "Bearer test");
+
+        assertThat(resolved.nextAction()).isEqualTo("show_search_results");
+        assertThat(requests).extracting(CandidateSearchRequest::targetFolder)
+                .containsExactly("批签台", "批签台", "/夜班柜/批签台");
+        assertThat(requests).allSatisfy(request -> {
+            assertThat(request.query()).isEqualTo("装夹底图");
+            assertThat(request.scope()).isEqualTo("named_folder");
+        });
+    }
+
+    @Test
+    void confirmingUnresolvedSearchScopeDoesNotSearchAndKeepsTheKeywordThroughPathCorrections() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return switch (request.targetFolder()) {
+                case "凭证柜" -> CandidateBindingResult.skipped("ambiguous_folder_scope", "请补充完整路径。");
+                case "/核验西线/凭证柜" -> CandidateBindingResult.skipped("search_results_ready", "找到匹配文件。");
+                default -> CandidateBindingResult.skipped("missing_folder_scope", "找不到指定的目录。");
+            };
+        });
+        var first = service.plan(new AssistantPlanRequest(
+                "在『凭证柜』目录里查找文件名包含『仪表  复审号』的文件。", ""), "Bearer test");
+        String conversationId = first.conversation().conversationId();
+        var confirm = service.plan(new AssistantPlanRequest("嗯，确认。", conversationId), "Bearer test");
+        assertThat(confirm.nextAction()).isEqualTo("ask_clarification");
+        assertThat(confirm.candidateBinding().status()).isEqualTo("ambiguous_folder_scope");
+        assertThat(confirm.semanticFrame().query().nameSurface()).isEqualTo("仪表  复审号");
+        assertThat(requests).hasSize(1);
+
+        var wrong = service.plan(new AssistantPlanRequest(
+                "那就只查『/核验南线/凭证柜』，线索沿用刚才的。", conversationId), "Bearer test");
+        assertThat(wrong.nextAction()).isEqualTo("ask_clarification");
+        var resolved = service.plan(new AssistantPlanRequest("『/核验西线/凭证柜』", conversationId), "Bearer test");
+        assertThat(resolved.nextAction()).isEqualTo("show_search_results");
+        assertThat(requests).extracting(CandidateSearchRequest::targetFolder)
+                .containsExactly("凭证柜", "/核验南线/凭证柜", "/核验西线/凭证柜");
+        assertThat(requests).allSatisfy(request -> {
+            assertThat(request.scope()).isEqualTo("named_folder");
+            assertThat(request.query()).isEqualTo("仪表  复审号");
+        });
+    }
+
+    @Test
+    void retainsExplicitFolderWhenNarrowingDirectoryResultsByName() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return CandidateBindingResult.skipped("search_results_ready", "找到匹配文件。");
+        });
+        var listed = service.plan(new AssistantPlanRequest("把『/核验西线/凭证柜』里面的文件列出来。", ""), "Bearer test");
+        assertThat(listed.semanticFrame().operation()).isEqualTo("LIST_CHILDREN");
+        service.plan(new AssistantPlanRequest("还在『/核验西线/凭证柜』，现在只查文件名含『仪表  复审号』的文件。",
+                listed.conversation().conversationId()), "Bearer test");
+
+        assertThat(requests).hasSize(2);
+        assertThat(requests.getLast()).satisfies(request -> {
+            assertThat(request.scope()).isEqualTo("named_folder");
+            assertThat(request.targetFolder()).isEqualTo("/核验西线/凭证柜");
+            assertThat(request.query()).isEqualTo("仪表  复审号");
+            assertThat(request.queryMode()).isEqualTo("name_contains");
+        });
+    }
+
+    @Test
+    void canSwitchSearchScopeBeforeSupplyingTheKeyword() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return CandidateBindingResult.skipped("search_results_ready", "找到匹配文件。");
+        });
+        var first = service.plan(new AssistantPlanRequest("只在当前目录查文件，关键词我过一会儿补。", ""), "Bearer test");
+        assertThat(first.missingSlots()).containsExactly("target_name");
+        String conversationId = first.conversation().conversationId();
+        var waiting = service.plan(new AssistantPlanRequest("改查根目录，关键词还没想好。", conversationId), "Bearer test");
+        assertThat(waiting.missingSlots()).containsExactly("target_name");
+        assertThat(waiting.semanticFrame().scope().type()).isEqualTo("ROOT");
+        assertThat(requests).isEmpty();
+
+        var resolved = service.plan(new AssistantPlanRequest("『待核  片段』", conversationId), "Bearer test");
+        assertThat(resolved.nextAction()).isEqualTo("show_search_results");
+        assertThat(requests).singleElement().satisfies(request -> {
+            assertThat(request.scope()).isEqualTo("root");
+            assertThat(request.query()).isEqualTo("待核  片段");
+        });
+    }
+
+    @Test
+    void fillsADeferredSearchKeywordWithoutLosingCurrentFolderScope() {
+        var requests = new java.util.ArrayList<CandidateSearchRequest>();
+        var service = conversationServiceWith(request -> {
+            requests.add(request);
+            return CandidateBindingResult.skipped("search_results_ready", "找到匹配文件。");
+        });
+        var first = service.plan(new AssistantPlanRequest("只在当前文件夹找一份文件，名字中的关键词我一会儿补。", ""), "Bearer test");
+        assertThat(first.missingSlots()).containsExactly("target_name");
+        var waiting = service.plan(new AssistantPlanRequest("范围还是当前这一层，关键词还没想起来。",
+                first.conversation().conversationId()), "Bearer test");
+        assertThat(waiting.missingSlots()).containsExactly("target_name");
+        assertThat(requests).isEmpty();
+        var filled = service.plan(new AssistantPlanRequest("关键词就是『孔位补标』这几个字。",
+                waiting.conversation().conversationId()), "Bearer test");
+
+        assertThat(filled.nextAction()).isEqualTo("show_search_results");
+        assertThat(filled.missingSlots()).isEmpty();
+        assertThat(requests).singleElement().satisfies(request -> {
+            assertThat(request.scope()).isEqualTo("current");
+            assertThat(request.query()).isEqualTo("孔位补标");
+            assertThat(request.queryMode()).isEqualTo("name_contains");
+        });
+    }
+
+    @Test
     void genericNavigationWithoutContextAsksForConcreteTarget() {
         AtomicInteger searches = new AtomicInteger();
         AssistantConversationService service = conversationServiceWith(request -> {

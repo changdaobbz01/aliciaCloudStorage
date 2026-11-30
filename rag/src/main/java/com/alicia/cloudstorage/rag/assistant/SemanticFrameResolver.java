@@ -69,19 +69,60 @@ public class SemanticFrameResolver {
             "^(?:范围)?只(?:看|查)(?:一下)?(?:当前目录|这个目录)(?:里|内|下)?(?:的)?[。！!？?]*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
-    private static final String SEARCH_SCOPE_FOLDER = "(" + TextSupport.QUOTED_NODE_NAME
-            + "|[^\\s，。,.!?！？；;“”‘’\"'《》「」『』]+?)\\s*(文件夹|目录)";
     private static final String SEARCH_SCOPE_LOCATION = "(?:里面|下面|里|内|中|下)(?:的)?";
-    private static final String SEARCH_SCOPE_VERB = "(?:搜索|搜|查找|查询|查|检索|翻|找)(?:一下)?";
+    private static final Pattern POSTPOSED_DIRECTORY_CONTENT = Pattern.compile(
+            "^(?:(?:请|麻烦|帮我)\\s*)*把\\s*(" + TextSupport.QUOTED_NODE_NAME + ")\\s*(?:文件夹|目录)?\\s*"
+                    + SEARCH_SCOPE_LOCATION + "\\s*(?:(?:所有|全部)(?:的)?\\s*)?(文件夹|目录|文件|内容)\\s*"
+                    + "(?:都\\s*)?(?:列出(?:来)?|列一下|展示(?:出来)?|显示(?:出来)?)[。！!？?]*$"
+    );
+    private static final String SEARCH_SCOPE_TOKEN = "[^\\s，。,.!?！？；;“”‘’\"'《》「」『』]+?";
+    private static final String SEARCH_SCOPE_FOLDER = "(?:(?<quoted>" + TextSupport.QUOTED_NODE_NAME
+            + ")\\s*(?:文件夹|目录)?|(?<plain>" + SEARCH_SCOPE_TOKEN + ")\\s*(?<descriptor>文件夹|目录))";
+    private static final String SEARCH_SCOPE_WITH_LOCATION = "(?<bare>" + SEARCH_SCOPE_TOKEN + ")" + SEARCH_SCOPE_LOCATION;
+    private static final String SEARCH_SCOPE_VERB = "(?:搜索|搜|查找|查询|查|检索|翻|找)(?:一下|下)?";
     private static final Pattern PREDICATE_SCOPE_PREFIX = Pattern.compile(
-            "^(?:(?:麻烦|帮我|给我|请|只|仅)\\s*)*(?:" + SEARCH_SCOPE_VERB + "\\s*)?(?:在\\s*)?"
-                    + SEARCH_SCOPE_FOLDER + "(?:" + SEARCH_SCOPE_LOCATION + ")?"
-                    + "\\s*[，,]?\\s*(?:" + SEARCH_SCOPE_VERB + "\\s*)?$"
+            "^(?:(?:麻烦|帮我|给我|请|这次|那就|只|仅)\\s*)*(?:" + SEARCH_SCOPE_VERB + "\\s*)?"
+                    + "(?:(?:(?:还|仍)?在\\s*)?" + SEARCH_SCOPE_FOLDER + "(?:" + SEARCH_SCOPE_LOCATION + ")?"
+                    + "|(?:还|仍)?在\\s*" + SEARCH_SCOPE_WITH_LOCATION + ")"
+                    + "\\s*(?:[，,]\\s*(?:现在|这次)?\\s*)?(?:(?:只|仅)?(?:" + SEARCH_SCOPE_VERB + ")\\s*)?$"
     );
     private static final Pattern PREDICATE_SCOPE_SUFFIX = Pattern.compile(
-            "^[，,]\\s*(?:范围)?(?:只|仅)(?:在|查|搜|看)\\s*"
-                    + SEARCH_SCOPE_FOLDER + "(?:" + SEARCH_SCOPE_LOCATION + ")?[。！？!?]*$"
+            "^[，,]\\s*(?:范围)?(?:只|仅)(?:在|查|搜|看)\\s*(?:" + SEARCH_SCOPE_FOLDER
+                    + "(?:" + SEARCH_SCOPE_LOCATION + ")?|" + SEARCH_SCOPE_WITH_LOCATION + ")[。！？!?]*$"
     );
+    private static final String RELATIVE_SEARCH_SCOPE = "当前(?:文件夹|目录|这一层)|根目录|(?:整个|全部)云盘";
+    private static final Pattern SEARCH_SCOPE_CONTINUATION = Pattern.compile(
+            "^(?:还(?:是|用)(?:同样的关键词|这个(?:名称)?线索|刚才的关键词)[，,]\\s*)?"
+                    + "(?:改(?:成)?|这次|换成)(?:查|搜|找)(?<scope>" + RELATIVE_SEARCH_SCOPE + ")[。！!]*$"
+    );
+    private static final Pattern SEARCH_FOLDER_CONTINUATION = Pattern.compile(
+            "^(?:(?:只|仅)?(?:在|查|找)(?<path>" + TextSupport.QUOTED_NODE_NAME + ")"
+                    + SEARCH_SCOPE_LOCATION + "(?:符合|包含|带有)(?:刚才|之前)(?:的)?(?:名称)?线索(?:的)?文件"
+                    + "|(?:就是|还是)(?:那个|这个)(?<folder>" + TextSupport.QUOTED_NODE_NAME + ")"
+                    + "[，,]\\s*继续找(?:刚才|之前)(?:说的|的)文件)[。！!]*$"
+    );
+    private static final Pattern SEARCH_FOLDER_REUSE_QUERY = Pattern.compile(
+            "^(?:(?:那就|这次|改成|改为)\\s*)?(?:只|仅)?(?:在|查找|查询|查|搜索|搜|找)\\s*"
+                    + "(?<path>" + TextSupport.QUOTED_NODE_NAME + ")\\s*(?:" + SEARCH_SCOPE_LOCATION + ")?"
+                    + "(?:" + SEARCH_SCOPE_VERB + ")?[，,]\\s*"
+                    + "(?:文件名)?(?:关键词|线索)(?:照旧|不变|(?:还是|沿用)(?:刚才|之前)的)[。！!]*$"
+    );
+    private static final Pattern SEARCH_FOLDER_PATH_REPLY = Pattern.compile(
+            "^(?<path>" + TextSupport.QUOTED_NODE_NAME + "|/" + SEARCH_SCOPE_TOKEN + ")[。！!]*$"
+    );
+    private static final Pattern DEFERRED_SEARCH_KEYWORD = Pattern.compile(
+            "^(?:(?:只|仅)?在(?<initial>" + RELATIVE_SEARCH_SCOPE + ")(?:" + SEARCH_SCOPE_LOCATION + ")?"
+                    + "(?:" + SEARCH_SCOPE_VERB + ")(?:一份)?文件"
+                    + "|(?:(?:范围)?还是|(?:改(?:成)?|这次|换成)(?:" + SEARCH_SCOPE_VERB + "))"
+                    + "(?<retained>" + RELATIVE_SEARCH_SCOPE + "))[，,]\\s*"
+                    + "(?:名字中(?:的)?|文件名(?:里的)?)?关键词(?:我)?"
+                    + "(?:(?:过(?:一会儿|会儿)|一会儿|稍后|等会儿|待会儿)补|还没(?:想起来|想好|确定))[。！!]*$"
+    );
+    private static final Pattern SEARCH_KEYWORD_REPLY = Pattern.compile(
+            "^(?:关键词(?:就)?(?:是|用)\\s*)?(?<clue>" + TextSupport.QUOTED_NODE_NAME
+                    + ")(?:这(?:几|[一二三四五六七八九十0-9]+)个字)?[。！!]*$"
+    );
+    static final String MISSING_SEARCH_KEYWORD = "missing_search_keyword";
     private static final Pattern REFERENTIAL_OBJECT_SUFFIX = Pattern.compile(
             "^(.+?)(?:这个|那个|该)(?:文件夹|目录|文件)$",
             Pattern.CASE_INSENSITIVE
@@ -116,11 +157,94 @@ public class SemanticFrameResolver {
             );
         }
         rawFrame = applyMessageSemantics(message, rawFrame, conversation, clientContext);
-        rawFrame = applySearchCorrection(message, rawFrame, response, conversation);
+        SemanticFrame continuedSearch = resolveSearchContinuation(message, rawFrame, conversation);
+        rawFrame = continuedSearch == null
+                ? applySearchCorrection(message, rawFrame, response, conversation)
+                : continuedSearch;
         rawFrame = reconcileMutationTarget(rawFrame, response, message);
         rawFrame = applyOperationArguments(message, rawFrame, response, conversation);
         rawFrame = alignCompletedStructuredIntent(rawFrame, response);
         return normalizeResolvableSlotClarification(validate(rawFrame, response, clientContext, message, conversation));
+    }
+
+    private SemanticFrame resolveSearchContinuation(
+            String message, SemanticFrame frame, AssistantConversationState conversation
+    ) {
+        String text = message == null ? "" : message.strip();
+        SemanticFrame previous = conversation == null ? SemanticFrame.empty() : conversation.semanticFrame();
+        boolean followsSearch = conversation != null && "file_search".equals(conversation.pendingIntentId())
+                && "SEARCH".equals(previous.operation());
+        boolean awaitingKeyword = followsSearch && MISSING_SEARCH_KEYWORD.equals(previous.clarification().reason());
+        Matcher deferred = DEFERRED_SEARCH_KEYWORD.matcher(text);
+        if (deferred.matches() && (deferred.group("initial") != null || awaitingKeyword)) {
+            String scope = deferred.group("initial") == null ? deferred.group("retained") : deferred.group("initial");
+            return deferredSearch(frame, awaitingKeyword ? "SLOT_FILL" : "NEW_TASK", relativeSearchScope(scope));
+        }
+        if (awaitingKeyword) {
+            Matcher scopeChange = SEARCH_SCOPE_CONTINUATION.matcher(text);
+            if (scopeChange.matches()) {
+                return deferredSearch(frame, "CORRECTION", relativeSearchScope(scopeChange.group("scope")));
+            }
+            Matcher keyword = SEARCH_KEYWORD_REPLY.matcher(text);
+            if (keyword.matches()) {
+                String clue = TextSupport.unwrapNodeName(keyword.group("clue"));
+                if (!clue.isBlank()) {
+                    return continuedSearch(frame, "SLOT_FILL",
+                            new SemanticFrame.Query(previous.query().mode(), previous.query().resultType(), clue,
+                                    normalizeName(clue), previous.query().filters()), previous.scope());
+                }
+            }
+        }
+        if (!followsSearch || previous.query().nameSurface().isBlank()) {
+            return null;
+        }
+        Matcher scopeChange = SEARCH_SCOPE_CONTINUATION.matcher(text);
+        if (scopeChange.matches()) {
+            return continuedSearch(frame, "CORRECTION", previous.query(), relativeSearchScope(scopeChange.group("scope")));
+        }
+        CandidateBindingResult binding = conversation.candidateBinding();
+        if (!"NAMED_FOLDER".equals(previous.scope().type()) || binding == null || !binding.awaitsFolderScope()) {
+            return null;
+        }
+        String path = searchFolderReply(text);
+        return path.isBlank() ? null : continuedSearch(frame, "CORRECTION", previous.query(),
+                new SemanticFrame.Scope("NAMED_FOLDER", path, normalizeName(path)));
+    }
+
+    private String searchFolderReply(String message) {
+        Matcher folder = SEARCH_FOLDER_CONTINUATION.matcher(message);
+        if (folder.matches()) {
+            return TextSupport.unwrapNodeName(folder.group("path") != null ? folder.group("path") : folder.group("folder"));
+        }
+        Matcher reuse = SEARCH_FOLDER_REUSE_QUERY.matcher(message);
+        if (reuse.matches()) {
+            return TextSupport.unwrapNodeName(reuse.group("path"));
+        }
+        Matcher fullPath = SEARCH_FOLDER_PATH_REPLY.matcher(message);
+        if (fullPath.matches()) {
+            String path = TextSupport.unwrapNodeName(fullPath.group("path"));
+            if (path.startsWith("/") && path.length() > 1) {
+                return path;
+            }
+        }
+        return "";
+    }
+
+    private SemanticFrame deferredSearch(SemanticFrame frame, String relation, SemanticFrame.Scope scope) {
+        return copyFrame(frame, relation, "SEARCH", new SemanticFrame.Query("NAME_CONTAINS", "FILE", "", "", Map.of()),
+                scope, SemanticFrame.Reference.empty(), List.of("target_name"),
+                new SemanticFrame.Clarification(MISSING_SEARCH_KEYWORD, "请补充要查找的文件名关键词。", List.of()));
+    }
+
+    private SemanticFrame continuedSearch(SemanticFrame frame, String relation, SemanticFrame.Query query,
+                                          SemanticFrame.Scope scope) {
+        return copyFrame(frame, relation, "SEARCH", query, scope, SemanticFrame.Reference.empty(),
+                List.of(), SemanticFrame.Clarification.empty());
+    }
+
+    private SemanticFrame.Scope relativeSearchScope(String surface) {
+        String type = surface.endsWith("云盘") ? "ALL" : surface.startsWith("当前") ? "CURRENT" : "ROOT";
+        return new SemanticFrame.Scope(type, "", "");
     }
 
     private SemanticFrame applySearchCorrection(
@@ -726,16 +850,17 @@ public class SemanticFrameResolver {
         }
         SemanticFrame.Scope searchScope = SemanticFrame.Scope.empty();
         if (scope.matches()) {
-            String surface = scope.group(1);
-            String name = TextSupport.unwrapNodeName(surface);
-            String type = name.equals(surface) ? rootScope(surface + scope.group(2)) : "NAMED_FOLDER";
+            String quoted = scope.group("quoted");
+            String bare = scope.group("bare");
+            String name = quoted != null ? TextSupport.unwrapNodeName(quoted) : bare != null ? bare : scope.group("plain");
+            String type = quoted != null ? "NAMED_FOLDER" : rootScope(bare != null ? bare : name + scope.group("descriptor"));
             searchScope = "NAMED_FOLDER".equals(type)
                     ? new SemanticFrame.Scope(type, name, normalizeName(name))
                     : new SemanticFrame.Scope(type, "", "");
         }
         String clue = predicate.value();
         return new SearchSemantics(
-                new SemanticFrame.Query("NAME_CONTAINS", predicate.resultType(), clue, normalizeName(clue),
+                new SemanticFrame.Query(predicate.mode(), predicate.resultType(), clue, normalizeName(clue),
                         fallbackQuery.filters()),
                 searchScope
         );
@@ -997,11 +1122,14 @@ public class SemanticFrameResolver {
     }
 
     private SearchSemantics parseDirectoryContents(String message, SemanticFrame.Query fallbackQuery) {
-        Matcher directoryMatcher = NAMED_DIRECTORY_CONTENT.matcher(message);
-        if (!directoryMatcher.find()) {
-            directoryMatcher = NAMED_LOCATION_CONTENT.matcher(message);
+        Matcher directoryMatcher = POSTPOSED_DIRECTORY_CONTENT.matcher(message);
+        if (!directoryMatcher.matches()) {
+            directoryMatcher = NAMED_DIRECTORY_CONTENT.matcher(message);
             if (!directoryMatcher.find()) {
-                directoryMatcher = NATURAL_NAMED_DIRECTORY_CONTENT.matcher(message);
+                directoryMatcher = NAMED_LOCATION_CONTENT.matcher(message);
+                if (!directoryMatcher.find()) {
+                    directoryMatcher = NATURAL_NAMED_DIRECTORY_CONTENT.matcher(message);
+                }
             }
         }
         if (!directoryMatcher.find(0)) {

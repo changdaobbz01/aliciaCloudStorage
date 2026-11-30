@@ -58,6 +58,10 @@ public record CandidateBindingResult(
         return new CandidateBindingResult(status, "", "", "", List.of(), message);
     }
 
+    boolean awaitsFolderScope() {
+        return "missing_folder_scope".equals(status) || "ambiguous_folder_scope".equals(status);
+    }
+
     public boolean awaitsSelection() {
         return "multiple_candidates".equals(status) || "candidate_selection_out_of_range".equals(status);
     }

@@ -449,7 +449,8 @@ public record IntentRecognitionResponse(
                 normalizedQuery,
                 entities,
                 requiredSlots,
-                missingSlots,
+                SemanticFrameResolver.MISSING_SEARCH_KEYWORD.equals(semanticFrame.clarification().reason())
+                        ? List.of("target_name") : missingSlots,
                 "ask_clarification",
                 safety,
                 blocksExecution ? new ActionDraft("none", Map.of(), false) : actionDraft,

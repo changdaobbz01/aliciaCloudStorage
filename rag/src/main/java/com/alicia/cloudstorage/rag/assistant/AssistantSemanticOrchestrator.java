@@ -87,6 +87,14 @@ final class AssistantSemanticOrchestrator {
             var acknowledgement = recognition.cancelledOperationResponse(message);
             return new Decision(acknowledgement, Kind.BLOCKED, null, null, false);
         }
+        CandidateBindingResult pendingBinding = conversation.candidateBinding();
+        if (!reset && "file_search".equals(conversation.pendingIntentId()) && pendingBinding != null
+                && pendingBinding.awaitsFolderScope() && isSelectionConfirmation(message, control, confirm)) {
+            var local = recognition.recognizeLocal(message, "local_guard:search_folder_scope_required");
+            var pending = restore(conversation, local, pendingBinding.message()).withCandidateBinding(pendingBinding);
+            pending = recognition.withFlowState(pending, "ask_clarification", pendingBinding.message());
+            return new Decision(pending.withAssistantText(pendingBinding.message()), Kind.BLOCKED, null, null, false);
+        }
         if ((confirm || NonExecutableRequestGuard.matchesGenericConfirmation(message.strip())) && !reset
                 && hasPendingIntent(conversation) && !"fallback".equals(conversation.pendingIntentId())
                 && (conversation.hasPendingSlots() || conversation.semanticFrame().needsClarification())) {
@@ -97,7 +105,6 @@ final class AssistantSemanticOrchestrator {
             return new Decision(pending, Kind.BLOCKED, null, null, false);
         }
         boolean hasPendingAction = hasPendingAction(conversation);
-        CandidateBindingResult pendingBinding = conversation.candidateBinding();
         boolean awaitingCandidate = hasPendingAction && !reset && pendingBinding != null && pendingBinding.awaitsSelection();
         boolean awaitingRenameSource = awaitingCandidate && "rename".equals(conversation.pendingActionDraft().type());
         boolean awaitingMoveTarget = awaitingCandidate && "collection.move_exact".equals(conversation.pendingActionDraft().type())
@@ -170,7 +177,8 @@ final class AssistantSemanticOrchestrator {
         if (confirm && hasPendingAction) {
             kind = Kind.CONFIRMATION;
             response = restore(conversation, base, "用户确认或延续上一轮待处理意图。");
-        } else if (!confirm && !reset && hasPendingIntent(conversation) && conversation.hasPendingSlots()) {
+        } else if (!confirm && !reset && hasPendingIntent(conversation) && conversation.hasPendingSlots()
+                && !"file_search".equals(conversation.pendingIntentId())) {
             var resolution = pendingSlots.resolve(message, conversation, base);
             if (resolution.resolved() && shouldFillSlots(message, conversation, base)) {
                 kind = Kind.SLOT_FILL;

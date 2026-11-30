@@ -53,8 +53,9 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             if (isDirectoryList(request)) {
                 return listDirectory(request);
             }
-            if (isRename(request) ||
-                    (isSearchAction(request) && FileQueryPlanResolver.NAME_CONTAINS.equals(request.queryMode()))) {
+            if (isRename(request) || (isSearchAction(request)
+                    && (!FileQueryPlanResolver.SCOPE_ALL.equals(request.scope())
+                    || List.of(FileQueryPlanResolver.NAME_CONTAINS, FileQueryPlanResolver.NAME_EXACT).contains(request.queryMode())))) {
                 return searchScopedNames(request);
             }
             return "FOLDER".equalsIgnoreCase(request.candidateType())
@@ -69,107 +70,13 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         String scope = request.scope().toLowerCase();
         return switch (scope) {
             case FileQueryPlanResolver.SCOPE_ROOT -> listNodesInScope(request, null, false, "根目录");
-            case FileQueryPlanResolver.SCOPE_CURRENT -> listNodesInScope(
-                    request,
-                    request.currentFolderId(),
-                    false,
-                    request.currentFolderPath().isBlank() ? "当前目录" : request.currentFolderPath()
-            );
-            case FileQueryPlanResolver.SCOPE_NAMED_FOLDER -> listNamedFolder(request);
+            case FileQueryPlanResolver.SCOPE_CURRENT -> missingCurrentFolder(request) ? missingCurrentScope()
+                    : listNodesInScope(request, request.currentFolderId(), false,
+                            request.currentFolderPath().isBlank() ? "当前目录" : request.currentFolderPath());
+            case FileQueryPlanResolver.SCOPE_NAMED_FOLDER -> searchNamedFolder(request);
             case FileQueryPlanResolver.SCOPE_ALL -> listNodesInScope(request, null, true, "全部云盘");
-            default -> listNodesInScope(request, request.currentFolderId(), false, "当前目录");
+            default -> CandidateBindingResult.skipped("missing_folder_scope", "请明确要列出的目录范围。");
         };
-    }
-
-    private CandidateBindingResult listNamedFolder(CandidateSearchRequest request) {
-        if (request.targetFolder().isBlank()) {
-            return CandidateBindingResult.skipped("missing_query", "缺少要列出内容的目录范围。");
-        }
-
-        List<CandidateItem> allFolders = storageApi.fetchAllFolders(request.authorizationHeader());
-        Map<Long, CandidateItem> folderById = storageApi.folderMap(allFolders);
-        CandidateSearchRequest folderQuery = new CandidateSearchRequest(
-                request.intentId(),
-                request.actionType(),
-                "FOLDER",
-                "target_folder",
-                request.targetFolder(),
-                FileQueryPlanResolver.NAME_SEARCH,
-                FileQueryPlanResolver.SCOPE_ALL,
-                "",
-                "",
-                request.currentFolderId(),
-                request.currentFolderPath(),
-                request.maxResults(),
-                request.authorizationHeader()
-        );
-        List<String> variants = queryPlanner.variants(folderQuery);
-        List<CandidateItem> rankedMatchingFolders = storageApi.enrichWithPaths(allFolders, folderById).stream()
-                .filter(candidate -> queryPlanner.matchScore(candidate, variants) < Integer.MAX_VALUE)
-                .sorted(Comparator.comparingInt(candidate -> queryPlanner.matchScore(candidate, variants)))
-                .toList();
-        List<CandidateItem> matchingFolders = rankedMatchingFolders.stream()
-                .limit(request.maxResults())
-                .toList();
-        boolean matchingFoldersTruncated = rankedMatchingFolders.size() > matchingFolders.size();
-        if (matchingFolders.isEmpty()) {
-            return directoryListResult(
-                    request,
-                    List.of(),
-                    "cloud-storage-api:/api/storage/folders",
-                    request.targetFolder(),
-                    CandidateResultPage.exact(0, 0, "updatedAt", "desc")
-            );
-        }
-
-        if (matchingFolders.size() == 1 && matchingFolders.getFirst().nodeId() != null) {
-            DirectoryNodeResult directory = fetchDirectoryNodes(
-                    request,
-                    matchingFolders.getFirst().nodeId(),
-                    false,
-                    folderById
-            );
-            return directoryListResult(
-                    request,
-                    directory.candidates(),
-                    NODE_SOURCE,
-                    request.targetFolder(),
-                    directory.pageInfo()
-            );
-        }
-
-        Map<String, CandidateItem> candidatesByKey = new LinkedHashMap<>();
-        boolean hasMore = false;
-        int processedFolders = 0;
-        for (CandidateItem folder : matchingFolders) {
-            if (candidatesByKey.size() >= request.maxResults()) {
-                hasMore = true;
-                break;
-            }
-            if (folder.nodeId() == null) {
-                continue;
-            }
-            DirectoryNodeResult directory = fetchDirectoryNodes(request, folder.nodeId(), false, folderById);
-            processedFolders++;
-            hasMore = hasMore || Boolean.TRUE.equals(directory.pageInfo().hasMore());
-            directory.candidates().forEach(candidate ->
-                    candidatesByKey.putIfAbsent(candidateKey(candidate), candidate)
-            );
-        }
-        hasMore = hasMore ||
-                matchingFoldersTruncated ||
-                processedFolders < matchingFolders.size() ||
-                candidatesByKey.size() > request.maxResults();
-        List<CandidateItem> candidates = candidatesByKey.values().stream()
-                .limit(request.maxResults())
-                .toList();
-        return directoryListResult(
-                request,
-                candidates,
-                NODE_SOURCE,
-                request.targetFolder(),
-                CandidateResultPage.unknown(candidates.size(), hasMore, "", "")
-        );
     }
 
     private CandidateBindingResult listNodesInScope(
@@ -183,7 +90,6 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         return directoryListResult(
                 request,
                 directory.candidates(),
-                NODE_SOURCE,
                 scopeLabel,
                 directory.pageInfo()
         );
@@ -207,6 +113,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
                 "desc"
         ), request.authorizationHeader());
         List<CandidateItem> candidates = storageApi.enrichWithPaths(page.items(), folderById).stream()
+                .filter(candidate -> recursive || Objects.equals(parentId, candidate.parentId()))
                 .filter(candidate -> matchesCandidateType(candidate, request.candidateType()))
                 .filter(candidate -> StorageFileCategory.matches(request.category(), candidate))
                 .toList();
@@ -230,7 +137,6 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
     private CandidateBindingResult directoryListResult(
             CandidateSearchRequest request,
             List<CandidateItem> candidates,
-            String source,
             String scopeLabel,
             CandidateResultPage pageInfo
     ) {
@@ -239,26 +145,14 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             case "FOLDER" -> "文件夹";
             default -> "内容";
         };
-        if (candidates.isEmpty()) {
-            return new CandidateBindingResult(
-                    "no_candidates",
-                    source,
-                    scopeLabel,
-                    request.candidateType(),
-                    candidates,
-                    scopeLabel + "下没有可展示的" + typeLabel + "。",
-                    null,
-                    null,
-                    pageInfo
-            );
-        }
         return new CandidateBindingResult(
                 "search_results_ready",
-                source,
+                NODE_SOURCE,
                 scopeLabel,
                 request.candidateType(),
                 candidates,
-                "已列出" + scopeLabel + "下的 " + candidates.size() + " 个" + typeLabel + "。",
+                candidates.isEmpty() ? scopeLabel + "下没有可展示的" + typeLabel + "。"
+                        : "已列出" + scopeLabel + "下的 " + candidates.size() + " 个" + typeLabel + "。",
                 null,
                 null,
                 pageInfo
@@ -317,9 +211,8 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
     }
 
     private CandidateBindingResult searchScopedNames(CandidateSearchRequest request) {
-        if (FileQueryPlanResolver.SCOPE_CURRENT.equals(request.scope()) && request.currentFolderId() == null
-                && !List.of("", "/", "根目录").contains(request.currentFolderPath())) {
-            return CandidateBindingResult.skipped("missing_folder_scope", "当前目录还未定位，请重新打开目录后再搜索。");
+        if (FileQueryPlanResolver.SCOPE_CURRENT.equals(request.scope()) && missingCurrentFolder(request)) {
+            return missingCurrentScope();
         }
         return switch (request.scope()) {
             case FileQueryPlanResolver.SCOPE_ALL -> searchScopedNames(request, null, true,
@@ -330,6 +223,14 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             case FileQueryPlanResolver.SCOPE_NAMED_FOLDER -> searchNamedFolder(request);
             default -> CandidateBindingResult.skipped("missing_folder_scope", "请明确要检索的目录范围。");
         };
+    }
+
+    private boolean missingCurrentFolder(CandidateSearchRequest request) {
+        return request.currentFolderId() == null && !List.of("", "/", "根目录").contains(request.currentFolderPath());
+    }
+
+    private CandidateBindingResult missingCurrentScope() {
+        return CandidateBindingResult.skipped("missing_folder_scope", "当前目录还未定位，请重新打开目录后再搜索。");
     }
 
     private CandidateBindingResult searchNamedFolder(CandidateSearchRequest request) {
@@ -348,7 +249,14 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
                 .toList();
         return switch (matches.size()) {
             case 0 -> CandidateBindingResult.skipped("missing_folder_scope", "找不到指定的目录，请核对目录名称或路径。");
-            case 1 -> searchScopedNames(request, matches.getFirst().nodeId(), false, folderById);
+            case 1 -> {
+                Long parentId = matches.getFirst().nodeId();
+                if (isDirectoryList(request)) {
+                    DirectoryNodeResult directory = fetchDirectoryNodes(request, parentId, false, folderById);
+                    yield directoryListResult(request, directory.candidates(), target, directory.pageInfo());
+                }
+                yield searchScopedNames(request, parentId, false, folderById);
+            }
             default -> CandidateBindingResult.skipped("ambiguous_folder_scope", "有多个同名目录，请补充完整目录路径。");
         };
     }
@@ -359,6 +267,10 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         if (isRename(request)) {
             return searchRenameSource(request, parentId, recursive, folderById);
         }
+        if (FileQueryPlanResolver.NAME_SEARCH.equals(request.queryMode())) {
+            return searchNodes(request, parentId, recursive, folderById);
+        }
+        boolean exact = FileQueryPlanResolver.NAME_EXACT.equals(request.queryMode());
         StorageApiNodePage page = storageApi.searchNodes(new StorageApiNodeQuery(
                 parentId, recursive, request.query(), nodeTypeFilter(request), categoryFilter(request),
                 1, request.maxResults(), "updatedAt", "desc"
@@ -368,7 +280,8 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
                 .filter(candidate -> recursive || Objects.equals(parentId, candidate.parentId()))
                 .filter(candidate -> matchesCandidateType(candidate, request.candidateType()))
                 .filter(candidate -> StorageFileCategory.matches(request.category(), candidate))
-                .filter(candidate -> candidate.name().toLowerCase(Locale.ROOT).contains(clue))
+                .filter(candidate -> exact ? request.query().equals(candidate.name())
+                        : candidate.name().toLowerCase(Locale.ROOT).contains(clue))
                 .toList();
         boolean hasMore = page.totalItems() > page.items().size() || page.totalPages() > page.page();
         return searchResult(request, candidates, NODE_SOURCE,

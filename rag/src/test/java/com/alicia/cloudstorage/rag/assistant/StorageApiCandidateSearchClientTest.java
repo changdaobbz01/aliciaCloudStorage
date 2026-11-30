@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -120,8 +121,9 @@ class StorageApiCandidateSearchClientTest {
         });
     }
 
-    @Test
-    void asksForAPathWhenTwoFoldersHaveTheRequestedName() {
+    @ParameterizedTest
+    @ValueSource(strings = {"name_contains", "name_search", "name_exact", "directory_list"})
+    void asksForAPathWhenTwoFoldersHaveTheRequestedName(String queryMode) {
         var storage = FakeStorageApiNodeReadClient.withFolders(List.of(
                 new CandidateItem(7L, 3L, "合订材料", "FOLDER", 0L, "", "", ""),
                 new CandidateItem(8L, 4L, "合订材料", "FOLDER", 0L, "", "", "")
@@ -129,10 +131,46 @@ class StorageApiCandidateSearchClientTest {
         var client = new StorageApiCandidateSearchClient(storage);
 
         var result = client.search(new CandidateSearchRequest("file_search", "search", "FILE", "target_name",
-                "附录", "name_contains", "named_folder", "合订材料", null, "/", 5, "Bearer test"));
+                "附录", queryMode, "named_folder", "合订材料", null, "/", 5, "Bearer test"));
 
         assertThat(result.status()).isEqualTo("ambiguous_folder_scope");
         assertThat(storage.nodeQueries()).isEmpty();
+    }
+
+    @Test
+    void explicitExactSearchRejectsSimilarFileNamesAndFilesOutsideTheScope() {
+        var storage = FakeStorageApiNodeReadClient.withNodeResults(Map.of("卡槽  取样.pdf", List.of(
+                new CandidateItem(11L, 8L, "卡槽  取样.pdf", "FILE", 0L, "", "", ""),
+                new CandidateItem(12L, 8L, "卡槽  取样.pdf.bak", "FILE", 0L, "", "", ""),
+                new CandidateItem(13L, 8L, "卡槽 取样.pdf", "FILE", 0L, "", "", ""),
+                new CandidateItem(14L, 9L, "卡槽  取样.pdf", "FILE", 0L, "", "", "")
+        )));
+        var client = new StorageApiCandidateSearchClient(storage);
+
+        var result = client.search(new CandidateSearchRequest("file_search", "search", "FILE", "target_name",
+                "卡槽  取样.pdf", "name_exact", "current", "", 8L, "/本周", 5, "Bearer test"));
+
+        assertThat(result.candidates()).extracting(CandidateItem::nodeId).containsExactly(11L);
+        assertThat(storage.nodeQueries()).singleElement().satisfies(query -> {
+            assertThat(query.parentId()).isEqualTo(8L);
+            assertThat(query.recursive()).isFalse();
+        });
+    }
+
+    @Test
+    void completesAResolvedEmptyDirectoryListing() {
+        var storage = FakeStorageApiNodeReadClient.withFolders(List.of(
+                new CandidateItem(8L, null, "空验签台", "FOLDER", 0L, "", "", "")
+        ));
+        var client = new StorageApiCandidateSearchClient(storage);
+
+        var result = client.search(new CandidateSearchRequest("file_search", "search", "FILE", "directory_scope",
+                "", "directory_list", "named_folder", "空验签台", null, "/", 5, "Bearer test"));
+
+        assertThat(result.status()).isEqualTo("search_results_ready");
+        assertThat(result.candidates()).isEmpty();
+        assertThat(result.pageInfo().totalCount()).isZero();
+        assertThat(result.message()).contains("没有可展示的文件");
     }
 
     @Test
