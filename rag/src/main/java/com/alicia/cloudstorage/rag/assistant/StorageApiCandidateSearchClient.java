@@ -132,7 +132,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
             return directoryListResult(
                     request,
                     directory.candidates(),
-                    "cloud-storage-api:/api/storage/nodes",
+                    NODE_SOURCE,
                     request.targetFolder(),
                     directory.pageInfo()
             );
@@ -166,7 +166,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         return directoryListResult(
                 request,
                 candidates,
-                "cloud-storage-api:/api/storage/nodes",
+                NODE_SOURCE,
                 request.targetFolder(),
                 CandidateResultPage.unknown(candidates.size(), hasMore, "", "")
         );
@@ -183,7 +183,7 @@ public class StorageApiCandidateSearchClient implements CandidateSearchPort {
         return directoryListResult(
                 request,
                 directory.candidates(),
-                "cloud-storage-api:/api/storage/nodes",
+                NODE_SOURCE,
                 scopeLabel,
                 directory.pageInfo()
         );

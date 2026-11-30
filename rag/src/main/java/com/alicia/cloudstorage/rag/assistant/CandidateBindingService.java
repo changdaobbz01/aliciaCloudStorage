@@ -120,28 +120,10 @@ public class CandidateBindingService {
                 && isVirtualRootTarget(intent.actionType(), query)) {
             return rootBinding(query.value(), intent.candidateType());
         }
-        FileQueryPlanResolver.FileQueryPlan semanticPlan = semanticQueryPlan(response, intent, query);
-        if (semanticPlan != null) {
-            String rawCategory = fileCategory(response, semanticPlan.resultType());
-            String category = StorageFileCategory.normalize(rawCategory);
-            if (!rawCategory.isBlank() && category.isBlank()) {
-                return CandidateBindingResult.skipped("unsupported_filter", "暂不支持该文件类型筛选，请改用图片、视频、音频、文档或压缩包。");
-            }
-            return search(
-                    response,
-                    intent,
-                    semanticPlan,
-                    category,
-                    authorizationHeader,
-                    clientContext
-            );
+        FileQueryPlanResolver.FileQueryPlan queryPlan = semanticQueryPlan(response, intent);
+        if (queryPlan == null) {
+            queryPlan = fileQueryPlanResolver.resolve(intent, response, query.role(), query.value());
         }
-        FileQueryPlanResolver.FileQueryPlan queryPlan = fileQueryPlanResolver.resolve(
-                intent,
-                response,
-                query.role(),
-                query.value()
-        );
         String rawCategory = fileCategory(response, queryPlan.resultType());
         String category = StorageFileCategory.normalize(rawCategory);
         if (!rawCategory.isBlank() && category.isBlank()) {
@@ -182,8 +164,7 @@ public class CandidateBindingService {
 
     private FileQueryPlanResolver.FileQueryPlan semanticQueryPlan(
             IntentRecognitionResponse response,
-            IntentRouter.IntentDefinition intent,
-            QueryRoleAndValue fallbackQuery
+            IntentRouter.IntentDefinition intent
     ) {
         SemanticFrame frame = response.semanticFrame();
         if (frame == null || !SemanticFrame.VERSION.equals(frame.schemaVersion())) {
@@ -199,16 +180,9 @@ public class CandidateBindingService {
             String queryRole = FileQueryPlanResolver.DIRECTORY_LIST.equals(queryMode)
                     ? "directory_scope"
                     : "FOLDER".equals(frame.query().resultType()) ? "target_folder" : "target_name";
-            String scope = switch (frame.scope().type()) {
-                case "ROOT" -> FileQueryPlanResolver.SCOPE_ROOT;
-                case "CURRENT" -> FileQueryPlanResolver.SCOPE_CURRENT;
-                case "PREVIOUS_RESULTS" -> FileQueryPlanResolver.SCOPE_CURRENT;
-                case "NAMED_FOLDER" -> FileQueryPlanResolver.SCOPE_NAMED_FOLDER;
-                default -> FileQueryPlanResolver.SCOPE_ALL;
-            };
             return new FileQueryPlanResolver.FileQueryPlan(
                     queryMode,
-                    scope,
+                    semanticScope(frame),
                     frame.query().resultType(),
                     frame.scope().folderSurface(),
                     queryRole,
