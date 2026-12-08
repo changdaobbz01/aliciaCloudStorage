@@ -37,6 +37,21 @@ class NamePredicateParserTest {
     }
 
     @Test
+    void recognizesQuotedNamesAfterPlainEqualityInSearches() {
+        for (String message : new String[]{
+                "搜文件名是『别改名  凭单.pdf』的文件。",
+                "检索名称就是“别改名  凭单.pdf”的文件。"
+        }) {
+            var predicate = NamePredicateParser.parseSearch(message).orElseThrow();
+
+            assertThat(predicate.mode()).isEqualTo("NAME_EXACT");
+            assertThat(predicate.value()).isEqualTo("别改名  凭单.pdf");
+            assertThat(predicate.resultType()).isEqualTo("FILE");
+        }
+        assertThat(NamePredicateParser.parseSearch("搜文件名是未加引号.pdf的文件。")).isEmpty();
+    }
+
+    @Test
     void preservesSpacesAndParticlesInsideQuotedPredicateValues() {
         NamePredicateParser.NamePredicate predicate = NamePredicateParser
                 .parse("删除名称包含“我的 项目”的文件")

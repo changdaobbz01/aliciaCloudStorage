@@ -2394,7 +2394,7 @@ class AssistantConversationServiceTest {
                 return CandidateBindingResult.skipped("missing_folder_scope", "请补充完整目录路径。");
             }
             var file = "/封样处理".equals(request.targetFolder())
-                    ? new CandidateItem(305071L, 305045L, "规格标尺.pdf", "FILE", 57L, "pdf", "application/pdf", "")
+                    ? new CandidateItem(305071L, 305045L, "汇签  回执.txt", "FILE", 57L, "txt", "text/plain", "")
                     : new CandidateItem(305011L, 305001L, "考核  验单_东.pdf", "FILE", 56L, "pdf", "application/pdf", "");
             return new CandidateBindingResult("search_results_ready", "test", request.query(), request.candidateType(),
                     List.of(file), "找到匹配文件。");
@@ -2403,18 +2403,24 @@ class AssistantConversationServiceTest {
                 "只在『/计量东站』里找文件名含『考核  验单』的文件。", ""), "Bearer test");
         String conversationId = first.conversation().conversationId();
         var pending = service.plan(new AssistantPlanRequest(
-                "只在『/缺失分区/标尺柜』里查找文件名包含『规格标尺』的文件。", conversationId), "Bearer test");
-        var followUp = service.plan(new AssistantPlanRequest("它在哪个目录？", conversationId), "Bearer test");
+                "只在『/缺失分区/标尺柜』搜文件名是『汇签  回执.txt』的文件。", conversationId), "Bearer test");
+        var followUp = service.plan(new AssistantPlanRequest("请问那个文件的路径呢？", conversationId), "Bearer test");
 
         assertThat(pending.nextAction()).isEqualTo("ask_clarification");
         assertThat(followUp.nextAction()).isEqualTo("ask_clarification");
         assertThat(followUp.semanticFrame().reference().candidateId()).isNull();
-        assertThat(followUp.semanticFrame().query().nameSurface()).isEqualTo("规格标尺");
+        assertThat(followUp.semanticFrame().query().nameSurface()).isEqualTo("汇签  回执.txt");
         assertThat(followUp.candidateBinding().candidates()).isEmpty();
         assertThat(requests).hasSize(2);
 
         var scoped = service.plan(new AssistantPlanRequest("“/封样处理”。", conversationId), "Bearer test");
         assertThat(scoped.nextAction()).isEqualTo("show_search_results");
+        assertThat(scoped.candidateBinding().candidates()).extracting(CandidateItem::nodeId).containsExactly(305071L);
+        assertThat(requests.subList(1, 3)).allSatisfy(request -> {
+            assertThat(request.scope()).isEqualTo("named_folder");
+            assertThat(request.queryMode()).isEqualTo("name_exact");
+            assertThat(request.query()).isEqualTo("汇签  回执.txt");
+        });
         var path = service.plan(new AssistantPlanRequest("第一个文件的路径呢？", conversationId), "Bearer test");
         assertThat(path.nextAction()).isEqualTo("respond_only");
         assertThat(path.semanticFrame().reference().candidateId()).isEqualTo(305071L);
