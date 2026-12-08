@@ -385,9 +385,7 @@ public class ConversationContextResolver {
                 "RESPOND",
                 SemanticFrame.Query.empty(),
                 new SemanticFrame.Scope("PREVIOUS_RESULTS", "", ""),
-                semanticFrame != null && !"NONE".equals(semanticFrame.reference().type())
-                        ? semanticFrame.reference()
-                        : reference,
+                candidate != null || semanticFrame == null ? reference : semanticFrame.reference(),
                 resolution.confidence(),
                 List.of(),
                 SemanticFrame.Clarification.empty()
@@ -519,6 +517,10 @@ public class ConversationContextResolver {
             return Optional.empty();
         }
 
+        Integer explicitOrdinal = SemanticFrameResolver.ordinalIndex(normalized);
+        if (explicitOrdinal != null) {
+            return Optional.of(explicitOrdinal);
+        }
         return settings.ordinalAliases().entrySet().stream()
                 .sorted((left, right) -> Integer.compare(right.getKey().length(), left.getKey().length()))
                 .filter(entry -> isSelectionAliasMatch(normalized, entry.getKey()))

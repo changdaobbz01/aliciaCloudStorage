@@ -89,7 +89,8 @@ final class AssistantSemanticOrchestrator {
         }
         CandidateBindingResult pendingBinding = conversation.candidateBinding();
         if (!reset && "file_search".equals(conversation.pendingIntentId()) && pendingBinding != null
-                && pendingBinding.awaitsFolderScope() && isSelectionConfirmation(message, control, confirm)) {
+                && pendingBinding.awaitsFolderScope()
+                && (isSelectionConfirmation(message, control, confirm) || SemanticFrameResolver.isContextPropertyQuestion(message))) {
             var local = recognition.recognizeLocal(message, "local_guard:search_folder_scope_required");
             var pending = restore(conversation, local, pendingBinding.message()).withCandidateBinding(pendingBinding);
             pending = recognition.withFlowState(pending, "ask_clarification", pendingBinding.message());
@@ -119,6 +120,16 @@ final class AssistantSemanticOrchestrator {
             if (selection.matched()) {
                 var local = recognition.recognizeLocal(message, "local_structure:folder_path_selection");
                 return continueCandidateSelection(message, conversation, clientContext, local, selection);
+            }
+        }
+        if (!reset && !candidateEvent && !hasPendingAction && SemanticFrameResolver.isContextFollowUp(message, conversation)
+                && "file_search".equals(conversation.focus().sourceIntentId())) {
+            started = RecognitionTrace.tick();
+            var local = recognition.recognizeLocal(message, "local_structure:search_result_question");
+            var answer = contextResolver.resolve(message, conversation, local, SemanticFrame.empty());
+            if (answer.applied() && answer.response() != null && answer.resolution() == null) {
+                RecognitionTrace.decision(Stage.CONTEXT_RESOLUTION, Outcome.OBSERVED, started, answer.response());
+                return new Decision(answer.response(), Kind.CONTEXT_REPLY, null, null, false);
             }
         }
         IntentRecognitionResponse proposal = recognition.recognize(message, conversation, clientContext, deterministicReason);

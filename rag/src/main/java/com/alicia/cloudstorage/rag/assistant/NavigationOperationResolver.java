@@ -151,6 +151,9 @@ public class NavigationOperationResolver {
             String message,
             AssistantConversationState conversation
     ) {
+        if (SemanticFrameResolver.isContextFollowUp(message, conversation)) {
+            return Optional.empty();
+        }
         String text = stripPrefix(message, locationQuestionPrefixes);
         String suffix = matchingSuffix(text, locationQuestionSuffixes);
         if (suffix.isBlank() || text.length() <= suffix.length()) {

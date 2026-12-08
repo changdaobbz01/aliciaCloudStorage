@@ -95,6 +95,11 @@ public class SemanticFrameResolver {
             "^(?:还(?:是|用)(?:同样的关键词|这个(?:名称)?线索|刚才的关键词)[，,]\\s*)?"
                     + "(?:改(?:成)?|这次|换成)(?:查|搜|找)(?<scope>" + RELATIVE_SEARCH_SCOPE + ")[。！!]*$"
     );
+    private static final Pattern SEARCH_FOLDER_SCOPE_CHANGE = Pattern.compile(
+            "^(?:同样的关键词|关键词(?:照旧|不变)|(?:还是|还用)(?:同样的|刚才的)关键词)[，,]\\s*"
+                    + "(?:换到|换成|改到|改成)\\s*(?<path>" + TextSupport.QUOTED_NODE_NAME + ")"
+                    + "\\s*(?:" + SEARCH_SCOPE_LOCATION + ")?(?:" + SEARCH_SCOPE_VERB + ")?[。！!]*$"
+    );
     private static final Pattern SEARCH_FOLDER_CONTINUATION = Pattern.compile(
             "^(?:(?:只|仅)?(?:在|查|找)(?<path>" + TextSupport.QUOTED_NODE_NAME + ")"
                     + SEARCH_SCOPE_LOCATION + "(?:符合|包含|带有)(?:刚才|之前)(?:的)?(?:名称)?线索(?:的)?文件"
@@ -127,9 +132,11 @@ public class SemanticFrameResolver {
             "^(.+?)(?:这个|那个|该)(?:文件夹|目录|文件)$",
             Pattern.CASE_INSENSITIVE
     );
+    private static final String ORDINAL_NUMBER = "\\d+|[一二三四五六七八九十]";
+    private static final Pattern ORDINAL = Pattern.compile("第\\s*(" + ORDINAL_NUMBER + ")\\s*个?");
     private static final Pattern CONTEXT_REFERENCE_QUESTION = Pattern.compile(
             "^(?:请问|麻烦(?:帮我)?|帮我(?:看看|看下|查下|查一下)?)?"
-                    + "(?:它|这个|那个|刚才那个|刚才的|第一个|第二个|第三个|上一个|前一个)"
+                    + "(?:(?:刚才(?:的)?)?第(?:" + ORDINAL_NUMBER + ")个|它|这个|那个|刚才那个|刚才的|上一个|前一个)"
                     + "(?:文件|文件夹|目录)?(?:的)?"
     );
 
@@ -202,12 +209,21 @@ public class SemanticFrameResolver {
         if (scopeChange.matches()) {
             return continuedSearch(frame, "CORRECTION", previous.query(), relativeSearchScope(scopeChange.group("scope")));
         }
+        Matcher folderChange = SEARCH_FOLDER_SCOPE_CHANGE.matcher(text);
+        if (folderChange.matches()) {
+            String path = TextSupport.unwrapNodeName(folderChange.group("path"));
+            return continueSearchInFolder(frame, previous.query(), path);
+        }
         CandidateBindingResult binding = conversation.candidateBinding();
         if (!"NAMED_FOLDER".equals(previous.scope().type()) || binding == null || !binding.awaitsFolderScope()) {
             return null;
         }
         String path = searchFolderReply(text);
-        return path.isBlank() ? null : continuedSearch(frame, "CORRECTION", previous.query(),
+        return path.isBlank() ? null : continueSearchInFolder(frame, previous.query(), path);
+    }
+
+    private SemanticFrame continueSearchInFolder(SemanticFrame frame, SemanticFrame.Query query, String path) {
+        return continuedSearch(frame, "CORRECTION", query,
                 new SemanticFrame.Scope("NAMED_FOLDER", path, normalizeName(path)));
     }
 
@@ -1377,15 +1393,17 @@ public class SemanticFrameResolver {
                 && TextSupport.containsAny(message, List.of("名字", "名称", "文件名", "文件夹", "目录", "文件", "文档"));
     }
 
-    private boolean isContextFollowUp(String message, AssistantConversationState conversation) {
-        if (conversation == null || conversation.focus() == null || !conversation.focus().hasCandidateContext()) {
-            return false;
-        }
+    static boolean isContextFollowUp(String message, AssistantConversationState conversation) {
+        return conversation != null && conversation.focus() != null && conversation.focus().hasCandidateContext()
+                && isContextPropertyQuestion(message);
+    }
+
+    static boolean isContextPropertyQuestion(String message) {
         String value = message == null ? "" : message.trim();
         boolean hasReference = CONTEXT_REFERENCE_QUESTION.matcher(value.replaceAll("\\s+", "")).find();
         boolean asksProperty = TextSupport.containsAny(value, List.of(
                 "什么格式", "什么类型", "多大", "大小", "后缀", "扩展名", "名称", "名字", "什么时候", "修改时间",
-                "路径", "在哪", "哪里", "哪儿", "位置"
+                "路径", "在哪", "哪里", "哪儿", "位置", "哪个目录", "哪个文件夹"
         ));
         return hasReference && asksProperty;
     }
@@ -1458,8 +1476,8 @@ public class SemanticFrameResolver {
         ).contains(normalized);
     }
 
-    private Integer ordinalIndex(String message) {
-        Matcher matcher = Pattern.compile("第\\s*(\\d+|一|二|三|四|五|六|七|八|九|十)\\s*个?").matcher(message == null ? "" : message);
+    static Integer ordinalIndex(String message) {
+        Matcher matcher = ORDINAL.matcher(message == null ? "" : message);
         if (!matcher.find()) {
             return null;
         }
@@ -1475,8 +1493,17 @@ public class SemanticFrameResolver {
             case "八" -> 8;
             case "九" -> 9;
             case "十" -> 10;
-            default -> Integer.parseInt(value);
+            default -> numericOrdinal(value);
         };
+    }
+
+    private static int numericOrdinal(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException overflow) {
+            // Preserve an out-of-range ordinal instead of treating it as an unspecified candidate.
+            return Integer.MAX_VALUE;
+        }
     }
 
     private boolean literalRenameSource(String name, String message, IntentRecognitionResponse response,

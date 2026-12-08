@@ -40,7 +40,7 @@
       "answer_template": "它的名称是 {name}。"
     },
     "file_path": {
-      "aliases": ["位置", "路径", "在哪里", "在哪"],
+      "aliases": ["位置", "路径", "在哪里", "在哪", "哪个目录", "哪个文件夹"],
       "answer_template": "{name} 当前显示路径是 {value}。"
     },
     "file_size": {

@@ -163,7 +163,7 @@ public record AssistantConversationFocus(
         if (binding == null) {
             return false;
         }
-        return List.of(
+        return ("file_search".equals(response.intentId()) && binding.awaitsFolderScope()) || List.of(
                 "no_candidates",
                 "missing_query",
                 "unsupported_filter",
