@@ -135,9 +135,10 @@ public class SemanticFrameResolver {
     private static final String ORDINAL_NUMBER = "\\d+|[一二三四五六七八九十]";
     private static final Pattern ORDINAL = Pattern.compile("第\\s*(" + ORDINAL_NUMBER + ")\\s*个?");
     private static final Pattern CONTEXT_REFERENCE_QUESTION = Pattern.compile(
-            "^(?:请问|麻烦(?:帮我)?|帮我(?:看看|看下|查下|查一下)?)?"
-                    + "(?:(?:刚才(?:的)?)?第(?:" + ORDINAL_NUMBER + ")个|它|这个|那个|刚才那个|刚才的|上一个|前一个)"
-                    + "(?:文件|文件夹|目录)?(?:的)?"
+            "第\\s*(?:" + ORDINAL_NUMBER + ")\\s*(?:个|项|条|份)|它|这个|那个|刚才的|上一个|前一个"
+    );
+    private static final Pattern NEW_COMMAND = Pattern.compile(
+            "搜索|检索|查找|找出|列出|新建|创建|删除|重命名|改名|移动|挪到|移到|分享|上传|打开|下载|取消|撤回|不要|别查"
     );
 
     public SemanticFrame resolve(
@@ -168,6 +169,13 @@ public class SemanticFrameResolver {
         rawFrame = continuedSearch == null
                 ? applySearchCorrection(message, rawFrame, response, conversation)
                 : continuedSearch;
+        if ("SEARCH".equals(rawFrame.operation())) {
+            var explicit = SearchScopeConstraint.read(message);
+            if (explicit.isPresent()) {
+                rawFrame = copyFrame(rawFrame, rawFrame.relation(), rawFrame.operation(), rawFrame.query(),
+                        explicit.get(), rawFrame.reference(), rawFrame.ambiguities(), rawFrame.clarification());
+            }
+        }
         rawFrame = reconcileMutationTarget(rawFrame, response, message);
         rawFrame = applyOperationArguments(message, rawFrame, response, conversation);
         rawFrame = alignCompletedStructuredIntent(rawFrame, response);
@@ -1400,7 +1408,11 @@ public class SemanticFrameResolver {
 
     static boolean isContextPropertyQuestion(String message) {
         String value = message == null ? "" : message.trim();
-        boolean hasReference = CONTEXT_REFERENCE_QUESTION.matcher(value.replaceAll("\\s+", "")).find();
+        if (value.isBlank() || !value.equals(TextSupport.maskQuotedNodeNamesPreservingOffsets(value))
+                || NEW_COMMAND.matcher(value).find()) {
+            return false;
+        }
+        boolean hasReference = CONTEXT_REFERENCE_QUESTION.matcher(value).find();
         boolean asksProperty = TextSupport.containsAny(value, List.of(
                 "什么格式", "什么类型", "多大", "大小", "后缀", "扩展名", "名称", "名字", "什么时候", "修改时间",
                 "路径", "在哪", "哪里", "哪儿", "位置", "哪个目录", "哪个文件夹"

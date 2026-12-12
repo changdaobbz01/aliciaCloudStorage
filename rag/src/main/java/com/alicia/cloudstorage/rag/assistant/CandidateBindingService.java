@@ -124,6 +124,18 @@ public class CandidateBindingService {
         if (queryPlan == null) {
             queryPlan = fileQueryPlanResolver.resolve(intent, response, query.role(), query.value());
         }
+        if ("file_search".equals(response.intentId())) {
+            var constraint = SearchScopeConstraint.read(response.message());
+            if (constraint.isPresent()) {
+                var scope = constraint.get();
+                if ("NAMED_FOLDER".equals(scope.type()) && scope.folderSurface().isBlank()) {
+                    return CandidateBindingResult.skipped("missing_folder_scope", "请补充一个明确的目录路径。");
+                }
+                queryPlan = new FileQueryPlanResolver.FileQueryPlan(queryPlan.queryMode(),
+                        scope.type().toLowerCase(Locale.ROOT), queryPlan.resultType(), scope.folderSurface(),
+                        queryPlan.queryRole(), queryPlan.query());
+            }
+        }
         String rawCategory = fileCategory(response, queryPlan.resultType());
         String category = StorageFileCategory.normalize(rawCategory);
         if (!rawCategory.isBlank() && category.isBlank()) {

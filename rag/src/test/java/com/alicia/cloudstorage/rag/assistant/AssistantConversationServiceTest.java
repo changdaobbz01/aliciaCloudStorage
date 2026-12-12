@@ -2386,7 +2386,22 @@ class AssistantConversationServiceTest {
     }
 
     @Test
-    void cannotResolveAReferenceToOldCandidatesWhileTheNewSearchScopeIsMissing() {
+    void correctsAnOutOfRangeColloquialOrdinalWithoutLookingUpAnotherFile() {
+        var port = new SearchResultsPort();
+        var service = conversationServiceWith(port);
+        var found = service.plan(new AssistantPlanRequest("帮我找一下合同", ""), "Bearer test");
+        var id = found.conversation().conversationId();
+        var outside = service.plan(new AssistantPlanRequest("前面第12个文件在哪个目录里？", id), "Bearer test");
+        assertThat(outside.nextAction()).isEqualTo("ask_clarification");
+        var corrected = service.plan(new AssistantPlanRequest("那第一个的完整路径呢？", id), "Bearer test");
+        assertThat(corrected.semanticFrame().reference().candidateId()).isEqualTo(201L);
+        assertThat(corrected.nextAction()).isEqualTo("respond_only");
+        assertThat(port.calls).isOne();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "换一个，", "另外一件，帮我"})
+    void cannotResolveAReferenceToOldCandidatesWhileTheNewSearchScopeIsMissing(String introduction) {
         var requests = new java.util.ArrayList<CandidateSearchRequest>();
         var service = conversationServiceWith(request -> {
             requests.add(request);
@@ -2403,8 +2418,8 @@ class AssistantConversationServiceTest {
                 "只在『/计量东站』里找文件名含『考核  验单』的文件。", ""), "Bearer test");
         String conversationId = first.conversation().conversationId();
         var pending = service.plan(new AssistantPlanRequest(
-                "只在『/缺失分区/标尺柜』搜文件名是『汇签  回执.txt』的文件。", conversationId), "Bearer test");
-        var followUp = service.plan(new AssistantPlanRequest("请问那个文件的路径呢？", conversationId), "Bearer test");
+                introduction + "只在『/缺失分区/标尺柜』搜文件名是『汇签  回执.txt』的文件。", conversationId), "Bearer test");
+        var followUp = service.plan(new AssistantPlanRequest("刚说的那个文件在哪个目录？", conversationId), "Bearer test");
 
         assertThat(pending.nextAction()).isEqualTo("ask_clarification");
         assertThat(followUp.nextAction()).isEqualTo("ask_clarification");

@@ -25,6 +25,20 @@ class CandidateBindingServiceTest {
     }
 
     @Test
+    void enforcesOnlyExplicitUnambiguousSearchLocationsOutsideNames() {
+        assertThat(SearchScopeConstraint.read("搜文件名是『只在根目录里找』的文件")).isEmpty();
+        assertThat(SearchScopeConstraint.read("换个，只在整个云盘备份目录里找表格").orElseThrow().folderSurface())
+                .isEqualTo("整个云盘备份");
+        assertThat(SearchScopeConstraint.read("只在走廊内侧目录里找表格").orElseThrow().folderSurface())
+                .isEqualTo("走廊内侧");
+        assertThat(SearchScopeConstraint.read("只限在『/甲  乙』里搜")).contains(new SemanticFrame.Scope("NAMED_FOLDER", "/甲  乙", "/甲乙"));
+        assertThat(SearchScopeConstraint.read("在整个云盘里搜索").orElseThrow().type()).isEqualTo("ALL");
+        for (String message : List.of("只在『甲』里或『乙』里搜", "别在根目录里查", "范围是？", "在『甲』查，只在？")) {
+            assertThat(SearchScopeConstraint.read(message)).as(message).contains(new SemanticFrame.Scope("NAMED_FOLDER", "", ""));
+        }
+    }
+
+    @Test
     void skipsBindingWhenClarificationIsStillNeeded() {
         CapturingCandidateSearchPort port = new CapturingCandidateSearchPort();
         CandidateBindingService service = new CandidateBindingService(port, intentRouter, 5);

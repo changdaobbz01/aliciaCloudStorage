@@ -183,7 +183,7 @@ public class ConversationContextResolver {
             return ConversationContextResolution.newTask("上传动作中的代词指向客户端已选择内容，不承接云盘候选上下文。");
         }
 
-        if (!referencesContext(cleanMessage)) {
+        if (!referencesContext(cleanMessage) && !SemanticFrameResolver.isContextPropertyQuestion(message)) {
             return ConversationContextResolution.newTask("未检测到上下文引用。");
         }
 
