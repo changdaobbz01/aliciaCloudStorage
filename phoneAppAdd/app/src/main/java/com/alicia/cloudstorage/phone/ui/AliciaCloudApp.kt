@@ -393,6 +393,7 @@ fun AliciaCloudApp(viewModel: MainViewModel) {
                 registering = uiState.isSubmittingRegistration,
                 onLogin = viewModel::login,
                 onRequestResetCode = viewModel::requestPasswordResetCode,
+                onVerifyResetCode = viewModel::verifyPasswordResetCode,
                 onResetPassword = viewModel::confirmPasswordReset,
                 onNotice = ::showToast,
                 onRequestRegistrationCode = viewModel::requestEmailRegistrationCode,
@@ -624,6 +625,7 @@ private fun LoginScreen(
     registering: Boolean,
     onLogin: (String, String) -> Unit,
     onRequestResetCode: suspend (String) -> String,
+    onVerifyResetCode: suspend (String, String) -> String,
     onResetPassword: suspend (String, String, String) -> String,
     onNotice: (String) -> Unit,
     onRequestRegistrationCode: (String) -> Unit,
@@ -694,6 +696,7 @@ private fun LoginScreen(
                         initialEmail = identifier.takeIf { '@' in it }.orEmpty(),
                         style = LoginControlStyle,
                         sendCode = onRequestResetCode,
+                        verifyCode = onVerifyResetCode,
                         resetPassword = onResetPassword,
                         onBack = { authMode = "login" },
                         onSuccess = { email, message ->
