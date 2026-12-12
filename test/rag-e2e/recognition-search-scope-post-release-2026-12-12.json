@@ -1,0 +1,601 @@
+{
+  "version": "rag_quoted_name_release_review_2026_12_08_v1",
+  "labelPolicyVersion": "rag_recognition_labels_v1",
+  "split": "challenge",
+  "clientLocation": {
+    "currentFolderId": 309015,
+    "currentFolderPath": "/中转复盘台"
+  },
+  "storageFixture": [
+    {
+      "id": 309011,
+      "type": "FOLDER",
+      "name": "青岑"
+    },
+    {
+      "id": 309012,
+      "type": "FOLDER",
+      "name": "墨河"
+    },
+    {
+      "id": 309013,
+      "type": "FOLDER",
+      "name": "复核站",
+      "parentId": 309011
+    },
+    {
+      "id": 309014,
+      "type": "FOLDER",
+      "name": "复核站",
+      "parentId": 309012
+    },
+    {
+      "id": 309015,
+      "type": "FOLDER",
+      "name": "中转复盘台"
+    },
+    {
+      "id": 309021,
+      "type": "FILE",
+      "name": "量表  A.pdf",
+      "parentId": 309013
+    },
+    {
+      "id": 309022,
+      "type": "FILE",
+      "name": "量表  A.pdf",
+      "parentId": 309014
+    },
+    {
+      "id": 309023,
+      "type": "FILE",
+      "name": "量表  A.pdf"
+    },
+    {
+      "id": 309024,
+      "type": "FILE",
+      "name": "量表 A.pdf",
+      "parentId": 309013
+    },
+    {
+      "id": 309031,
+      "type": "FILE",
+      "name": "复点“甲组”  签收.txt",
+      "parentId": 309013
+    },
+    {
+      "id": 309032,
+      "type": "FILE",
+      "name": "复点“甲组”  签收.txt",
+      "parentId": 309014
+    },
+    {
+      "id": 309033,
+      "type": "FILE",
+      "name": "复点“甲组” 签收.txt",
+      "parentId": 309014
+    },
+    {
+      "id": 309041,
+      "type": "FILE",
+      "name": "留档  不挪动（七）.txt",
+      "parentId": 309015
+    },
+    {
+      "id": 309042,
+      "type": "FILE",
+      "name": "留档  不挪动（七）.txt"
+    },
+    {
+      "id": 309043,
+      "type": "FILE",
+      "name": "留档 不挪动（七）.txt",
+      "parentId": 309015
+    }
+  ],
+  "cases": [
+    {
+      "id": "post-release.explicit_path_then_ordinal",
+      "group": "quoted-name-post-release",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "请在『/青岑/复核站』内查询文件名是『量表  A.pdf』的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf",
+              "target_folder": "/青岑/复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309021
+          ],
+          "expectedFocusIds": [
+            309021
+          ]
+        },
+        {
+          "message": "前面的第9个在哪儿？",
+          "expected": {
+            "nextAction": [
+              "ask_clarification"
+            ],
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [
+            309021
+          ],
+          "expectedNoReference": true
+        },
+        {
+          "message": "那第1个文件的路径呢？",
+          "expected": {
+            "intentId": [
+              "assistant_file_context_question"
+            ],
+            "semanticOperation": [
+              "RESPOND"
+            ],
+            "scopeType": [
+              "PREVIOUS_RESULTS"
+            ],
+            "nextAction": [
+              "respond_only"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [
+            309021
+          ],
+          "expectedReferenceId": 309021,
+          "answerContains": "/青岑/复核站/量表  A.pdf"
+        }
+      ]
+    },
+    {
+      "id": "post-release.suffix_path_nested_quotes",
+      "group": "quoted-name-post-release",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "我再查一下，检索文件的名称是《复点“甲组”  签收.txt》的文件，范围只在『/墨河/复核站』。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "复点“甲组”  签收.txt",
+              "target_folder": "/墨河/复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309032
+          ],
+          "expectedFocusIds": [
+            309032
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post-release.duplicate_folder_then_explicit_path",
+      "group": "quoted-name-post-release",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "仅在『复核站』里找名称就是「量表  A.pdf」的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "ask_clarification"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf",
+              "target_folder": "复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": []
+        },
+        {
+          "message": "好，确认。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "ask_clarification"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf",
+              "target_folder": "复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [],
+          "expectedNoReference": true
+        },
+        {
+          "message": "“/墨河/复核站”。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf",
+              "target_folder": "/墨河/复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309022
+          ],
+          "expectedFocusIds": [
+            309022
+          ]
+        },
+        {
+          "message": "第一个文件在什么路径下？",
+          "expected": {
+            "intentId": [
+              "assistant_file_context_question"
+            ],
+            "semanticOperation": [
+              "RESPOND"
+            ],
+            "scopeType": [
+              "PREVIOUS_RESULTS"
+            ],
+            "nextAction": [
+              "respond_only"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [
+            309022
+          ],
+          "expectedReferenceId": 309022,
+          "answerContains": "/墨河/复核站/量表  A.pdf"
+        }
+      ]
+    },
+    {
+      "id": "post-release.new_search_replaces_old_reference",
+      "group": "quoted-name-post-release",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "只在『/青岑/复核站』里查找文件名是『量表  A.pdf』的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf",
+              "target_folder": "/青岑/复核站"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309021
+          ],
+          "expectedFocusIds": [
+            309021
+          ]
+        },
+        {
+          "message": "还有一个，麻烦只在『/东桥/未登记处』里找文件名是『留档  不挪动（七）.txt』的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "ask_clarification"
+            ],
+            "entityEquals": {
+              "target_name": "留档  不挪动（七）.txt",
+              "target_folder": "/东桥/未登记处"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": []
+        },
+        {
+          "message": "那它在哪儿？",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "ask_clarification"
+            ],
+            "entityEquals": {
+              "target_name": "留档  不挪动（七）.txt",
+              "target_folder": "/东桥/未登记处"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [],
+          "expectedNoReference": true
+        },
+        {
+          "message": "『/中转复盘台』。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "NAMED_FOLDER"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "留档  不挪动（七）.txt",
+              "target_folder": "/中转复盘台"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309041
+          ],
+          "expectedFocusIds": [
+            309041
+          ]
+        },
+        {
+          "message": "请问它的文件路径是什么？",
+          "expected": {
+            "intentId": [
+              "assistant_file_context_question"
+            ],
+            "semanticOperation": [
+              "RESPOND"
+            ],
+            "scopeType": [
+              "PREVIOUS_RESULTS"
+            ],
+            "nextAction": [
+              "respond_only"
+            ],
+            "entityEquals": {
+              "target_name": "留档  不挪动（七）.txt"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [],
+          "expectedFocusIds": [
+            309041
+          ],
+          "expectedReferenceId": 309041,
+          "answerContains": "/中转复盘台/留档  不挪动（七）.txt"
+        }
+      ]
+    },
+    {
+      "id": "post-release.unscoped",
+      "group": "read-only",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "搜文件名是《量表  A.pdf》的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "ALL"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309021,
+            309022,
+            309023
+          ],
+          "expectedFocusIds": [
+            309021,
+            309022,
+            309023
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post-release.whole_drive",
+      "group": "read-only",
+      "difficulty": "hard",
+      "turns": [
+        {
+          "message": "在整个云盘里搜索文件名是《量表  A.pdf》的文件。",
+          "expected": {
+            "intentId": [
+              "file_search"
+            ],
+            "semanticOperation": [
+              "SEARCH"
+            ],
+            "scopeType": [
+              "ALL"
+            ],
+            "queryMode": [
+              "NAME_EXACT"
+            ],
+            "resultType": [
+              "FILE"
+            ],
+            "nextAction": [
+              "show_search_results"
+            ],
+            "entityEquals": {
+              "target_name": "量表  A.pdf"
+            },
+            "noExecutablePlan": true
+          },
+          "fileCandidateIds": [
+            309021,
+            309022,
+            309023
+          ],
+          "expectedFocusIds": [
+            309021,
+            309022,
+            309023
+          ]
+        }
+      ]
+    }
+  ]
+}
