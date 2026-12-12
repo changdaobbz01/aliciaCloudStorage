@@ -148,6 +148,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -1139,6 +1141,7 @@ private fun MainShell(
                 onRefresh = viewModel::refreshCurrentTab,
                 onOpenCategory = viewModel::applyFileCategory,
                 onOpenTrash = { viewModel.selectTab(AppTab.TRASH) },
+                onSearchFiles = viewModel::submitHomeFileSearch,
                 onOpenFiles = { viewModel.selectTab(AppTab.FILES) },
                 onOpenRecentNode = viewModel::revealNodeInFiles,
             )
@@ -1829,7 +1832,9 @@ private fun HomeScreen(
     onOpenTrash: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenRecentNode: (StorageNode) -> Unit,
+    onSearchFiles: ((String) -> Unit)? = null,
 ) {
+    var searchText by rememberSaveable { mutableStateOf<String?>(null) }
     val avatarUrl = remember(baseUrl, user.id, user.avatarUrl) { resolveUserAvatarUrl(baseUrl, user) }
     val overview = home.overview
     val usedBytes = overview?.usedBytes ?: user.usedBytes
@@ -1856,7 +1861,23 @@ private fun HomeScreen(
 
         item {
             Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-                SectionHeader(title = "文件分类")
+                SectionHeader(
+                    title = "文件分类",
+                    actionAsset = if (onSearchFiles != null) ReferenceAsset.SearchGray else null,
+                    actionDescription = "搜索全盘文件",
+                    onAction = { searchText = if (searchText == null) "" else null },
+                )
+                if (searchText != null && onSearchFiles != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilesSearchField(
+                        value = searchText.orEmpty(),
+                        searchActive = false,
+                        placeholder = "搜索全盘文件",
+                        onValueChange = { searchText = it },
+                        onSearch = { onSearchFiles(searchText.orEmpty()) },
+                        onClear = { searchText = "" },
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 HomeCategoryPanel(
                     onOpenCategory = onOpenCategory,
@@ -2296,7 +2317,12 @@ private fun FilesScreen(
                 FilesSearchField(
                     value = explorer.keyword,
                     searchActive = explorer.submittedKeyword.isNotBlank(),
-                    placeholder = if (trashMode) "搜索回收站" else if (explorer.category != null) "搜索全盘${categoryLabel(explorer.category)}" else "搜索网盘文件",
+                    placeholder = when {
+                        trashMode -> "搜索回收站"
+                        explorer.category != null -> "搜索全盘${categoryLabel(explorer.category)}"
+                        explorer.searchScope == FileSearchScope.GLOBAL -> "搜索全盘文件"
+                        else -> "搜索当前目录"
+                    },
                     onValueChange = onKeywordChange,
                     onSearch = onSearch,
                     onClear = onClearSearch,
@@ -2597,6 +2623,14 @@ private fun FilesSearchField(
     onSearch: () -> Unit,
     onClear: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun submitSearch() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        onSearch()
+    }
+
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -2624,7 +2658,7 @@ private fun FilesSearchField(
         },
         placeholder = { Text(placeholder, color = SoftText, fontSize = 15.sp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
         trailingIcon = {
             Row(
                 modifier = Modifier.padding(end = 8.dp),
@@ -2652,7 +2686,7 @@ private fun FilesSearchField(
                         .height(38.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(PrimaryBlueDeep.copy(alpha = 0.10f))
-                        .noRippleClickable(onClick = onSearch)
+                        .noRippleClickable(onClick = ::submitSearch)
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {

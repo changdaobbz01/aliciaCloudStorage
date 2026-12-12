@@ -47,7 +47,8 @@ internal fun ExplorerUiState.canPopulateDirectoryCache(): Boolean =
 internal fun ExplorerUiState.withFilePage(page: StorageNodePage): ExplorerUiState {
     val loadedItems = if (page.page == 1) page.items else (items + page.items).distinctBy { it.id }
     val visibleIds = loadedItems.mapTo(hashSetOf()) { it.id }
-    val nextPage = if (canPopulateDirectoryCache() && page.page < page.totalPages) page.page + 1 else null
+    val supportsPaging = canPopulateDirectoryCache() || (category == null && submittedKeyword.isNotBlank())
+    val nextPage = if (supportsPaging && page.page < page.totalPages) page.page + 1 else null
     return copy(
         items = loadedItems,
         paging = DirectoryPaging(nextPage),

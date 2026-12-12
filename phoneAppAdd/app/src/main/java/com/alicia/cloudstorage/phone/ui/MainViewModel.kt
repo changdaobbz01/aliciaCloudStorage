@@ -689,7 +689,9 @@ class MainViewModel internal constructor(
     }
 
     fun updateFileKeyword(value: String) {
-        val shouldExitSearch = value.isBlank() && uiState.value.files.submittedKeyword.isNotBlank()
+        val files = uiState.value.files
+        val globalFileSearch = files.searchScope == FileSearchScope.GLOBAL && files.category == null
+        val shouldExitSearch = value.isBlank() && files.submittedKeyword.isNotBlank() && !globalFileSearch
         _uiState.update { state ->
             state.copy(files = state.files.copy(keyword = value, highlightedNodeId = null))
         }
@@ -839,51 +841,39 @@ class MainViewModel internal constructor(
         _uiState.update { state ->
             state.copy(
                 files = state.files.copy(
+                    items = emptyList(),
+                    hasLoadedFolder = false,
+                    selectedNodeIds = emptySet(),
                     highlightedNodeId = null,
                     submittedKeyword = normalizedKeyword,
-                    searchScope = if (state.files.category == null) {
-                        FileSearchScope.CURRENT_FOLDER
-                    } else {
-                        FileSearchScope.GLOBAL
-                    },
                 ),
             )
         }
         refreshFiles(forceLoading = true)
     }
 
-    fun submitHomeFileSearch() {
-        val rootItems = fileDirectoryCache[null]
-        val normalizedKeyword = uiState.value.files.keyword.trim()
-        if (openShareFromSearchInput(normalizedKeyword)) {
-            clearFileSearch()
-            return
-        }
-        val isGlobalSearch = normalizedKeyword.isNotEmpty()
+    fun submitHomeFileSearch(keyword: String) {
+        val normalized = keyword.trim()
+        if (normalized.isEmpty() || openShareFromSearchInput(normalized)) return
         _uiState.update { state ->
             state.copy(
                 selectedTab = AppTab.FILES,
                 files = state.files.copy(
                     currentFolderId = null,
                     breadcrumbs = defaultBreadCrumbs,
-                    items = if (isGlobalSearch) emptyList() else rootItems?.items.orEmpty(),
-                    paging = DirectoryPaging(),
-                    hasLoadedFolder = !isGlobalSearch && rootItems != null,
-                    loading = isGlobalSearch || rootItems == null,
-                    error = null,
+                    category = null,
+                    filter = StorageNodeFilter.ALL,
+                    searchScope = FileSearchScope.GLOBAL,
+                    keyword = normalized,
+                    submittedKeyword = normalized,
+                    items = emptyList(),
+                    hasLoadedFolder = false,
                     selectedNodeIds = emptySet(),
                     highlightedNodeId = null,
-                    category = null,
-                    submittedKeyword = normalizedKeyword,
-                    searchScope = if (isGlobalSearch) {
-                        FileSearchScope.GLOBAL
-                    } else {
-                        FileSearchScope.CURRENT_FOLDER
-                    },
                 ),
             )
         }
-        refreshFiles(forceLoading = false)
+        refreshFiles(forceLoading = true)
     }
 
     fun submitTrashSearch() {
@@ -3479,7 +3469,7 @@ class MainViewModel internal constructor(
     fun loadMoreFiles() {
         val files = uiState.value.files
         val next = files.paging.nextPage ?: return
-        if (!files.canPopulateDirectoryCache() || fileRefreshJob?.isActive == true) return
+        if (fileRefreshJob?.isActive == true) return
         refreshFiles(forceLoading = false, pageNumber = next)
     }
 

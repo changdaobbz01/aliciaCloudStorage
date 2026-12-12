@@ -90,15 +90,37 @@ class ExplorerRequestPolicyTest {
     }
 
     @Test
-    fun `fresh first page replaces prior items and search does not offer directory pagination`() {
+    fun `fresh search replaces prior items and offers its own next page`() {
         val previous = ExplorerUiState().withFilePage(page(1, 12)).copy(
             highlightedNodeId = 12L, selectedNodeIds = setOf(12L), submittedKeyword = "report",
         )
         val refreshed = previous.withFilePage(page(1, 7))
         assertEquals(listOf(7L), refreshed.items.map { it.id })
-        assertEquals(DirectoryPaging(), refreshed.paging)
+        assertEquals(2, refreshed.paging.nextPage)
         assertTrue(refreshed.selectedNodeIds.isEmpty())
         assertEquals(null, refreshed.highlightedNodeId)
+    }
+
+    @Test
+    fun `both search scopes append pages without becoming directory cache entries`() {
+        for (scope in listOf(FileSearchScope.CURRENT_FOLDER, FileSearchScope.GLOBAL)) {
+            val search = ExplorerUiState(submittedKeyword = "report", searchScope = scope)
+            val first = search.withFilePage(page(1, 12, 11))
+            val second = first.withFilePage(page(2, 10, 9))
+            assertEquals(3, second.paging.nextPage)
+            val last = second.withFilePage(page(3, 8))
+            assertEquals(listOf(12L, 11L, 10L, 9L, 8L), last.items.map { it.id })
+            assertEquals(DirectoryPaging(), last.paging)
+            assertFalse(last.canPopulateDirectoryCache())
+        }
+    }
+
+    @Test
+    fun `category results and unsearched type filters retain their own paging policy`() {
+        val category = ExplorerUiState(category = StorageFileCategory.DOCUMENT, submittedKeyword = "report")
+        val filtered = ExplorerUiState(filter = StorageNodeFilter.FOLDER)
+        assertEquals(null, category.withFilePage(page(1, 7)).paging.nextPage)
+        assertEquals(null, filtered.withFilePage(page(1, 7)).paging.nextPage)
     }
 
     private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(
