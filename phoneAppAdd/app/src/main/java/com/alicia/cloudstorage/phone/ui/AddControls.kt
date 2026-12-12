@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +52,72 @@ internal data class AddControlStyle(
     val fieldHeight: Dp = 54.dp,
     val secondaryInk: Color = ink,
 )
+
+internal fun Modifier.addCardChrome(shape: RoundedCornerShape): Modifier =
+    border(1.dp, SoftLine, shape)
+
+internal val LoginControlStyle = AddControlStyle(
+    ink = Ink,
+    hint = AliciaDesign.FormHint,
+    outline = AliciaDesign.FormOutline,
+    action = PrimaryBlue,
+    secondary = AliciaDesign.OutlinedSelection,
+    disabledSurface = AliciaDesign.Neutral,
+    disabledInk = AliciaDesign.DisabledInk,
+    outlineWidth = 1.dp,
+)
+
+internal val OutlinedAliciaChipColors = AliciaChipColors(
+    selectedFill = AliciaDesign.OutlinedSelection,
+    selectedOutline = AliciaDesign.OutlinedSelectionLine,
+    unselectedFill = AliciaDesign.Neutral,
+    unselectedInk = Muted,
+)
+
+internal data class AliciaChipColors(
+    val selectedFill: Color,
+    val selectedOutline: Color,
+    val unselectedFill: Color,
+    val unselectedInk: Color,
+)
+
+private val DefaultAliciaChipColors = AliciaChipColors(
+    selectedFill = SoftBlue,
+    selectedOutline = PrimaryBlueDeep.copy(alpha = .55f),
+    unselectedFill = Color(0xFFF4F6FA),
+    unselectedInk = Ink,
+)
+
+@Composable
+internal fun AliciaChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    colors: AliciaChipColors = DefaultAliciaChipColors,
+) {
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .noRippleClickable(onClick = onClick)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.selectedOutline else Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+            ),
+        color = if (selected) colors.selectedFill else colors.unselectedFill,
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = if (selected) PrimaryBlueDeep else colors.unselectedInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
 
 private val DefaultAddControlStyle = AddControlStyle(
     ink = Color(0xFF111827),

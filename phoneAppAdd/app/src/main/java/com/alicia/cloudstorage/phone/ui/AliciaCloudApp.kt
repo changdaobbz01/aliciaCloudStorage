@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,7 +18,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,12 +37,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,40 +53,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ManageAccounts
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Preview
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -110,30 +79,27 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -159,7 +125,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -186,20 +151,8 @@ import com.alicia.cloudstorage.phone.data.UserRole
 import com.alicia.cloudstorage.phone.data.isAdmin
 import com.alicia.cloudstorage.phone.data.isRagAdmin
 
-internal val ScreenBackground = AliciaDesign.Background
-internal val PanelWhite = AliciaDesign.Surface
-internal val PrimaryBlue = AliciaDesign.Action
-internal val PrimaryBlueDeep = AliciaDesign.Brand
-internal val Ink = AliciaDesign.Ink
-internal val Muted = AliciaDesign.Muted
-internal val SoftLine = AliciaDesign.Line
-internal val SoftBlue = AliciaDesign.Selected
-internal val Danger = AliciaDesign.Error
 private val WarmOrange = Color(0xFFFF7A1A)
 private const val HOME_ASSISTANT_ART_ASPECT_RATIO = 1.8666667f
-
-internal fun Modifier.addCardChrome(shape: RoundedCornerShape): Modifier =
-    border(1.dp, SoftLine, shape)
 
 private data class NodeActionContext(
     val node: StorageNode,
@@ -216,128 +169,6 @@ private data class PendingAiComposerAttachment(
     val name: String,
     val kind: LocalUploadSelectionKind,
 )
-
-internal enum class AliciaGlyph {
-    Search,
-    Refresh,
-    Filter,
-    ChevronDown,
-    ListView,
-    GridView,
-    Folder,
-    Trash,
-    ImageFile,
-    VideoFile,
-    DocumentFile,
-    AudioFile,
-    ArchiveFile,
-    Download,
-    Share,
-    Move,
-    Restore,
-    Edit,
-    Check,
-    Home,
-    Person,
-    Plus,
-}
-
-internal enum class ReferenceAsset(@DrawableRes val resId: Int) {
-    NavHome(R.drawable.ic_alicia_nav_home),
-    NavFiles(R.drawable.ic_alicia_nav_files),
-    NavTransfer(R.drawable.ic_alicia_nav_transfer),
-    NavProfile(R.drawable.ic_alicia_nav_profile),
-    HomeBlue(R.drawable.ic_add_home_blue),
-    FolderBlack(R.drawable.ic_add_folder_black),
-    FolderSolidBlue(R.drawable.ic_alicia_category_folder),
-    SearchGray(R.drawable.ic_add_search_gray),
-    ListBlack(R.drawable.ic_add_list_black),
-    ListBlue(R.drawable.ic_add_list_blue),
-    GridBlack(R.drawable.ic_add_grid_black),
-    GridBlue(R.drawable.ic_add_grid_blue),
-    FilterBlack(R.drawable.ic_add_filter_black),
-    RefreshBlack(R.drawable.ic_alicia_action_refresh),
-    ChevronDownBlack(R.drawable.ic_add_chevron_down_black),
-    ChevronRightGray(R.drawable.ic_add_chevron_right_gray),
-    BackBlack(R.drawable.ic_add_back_black),
-    CheckBlueCircle(R.drawable.ic_add_check_blue_circle),
-    DownloadBlack(R.drawable.ic_add_download_black),
-    UploadFileBlue(R.drawable.ic_alicia_upload_other),
-    CloudUploadBlue(R.drawable.ic_add_cloud_upload_blue),
-    NewFolderBlue(R.drawable.ic_alicia_upload_new_folder),
-    ShareBlack(R.drawable.ic_add_share_black),
-    MoveBlack(R.drawable.ic_add_move_black),
-    DeleteRed(R.drawable.ic_add_delete_red),
-    PlusBlue(R.drawable.ic_alicia_action_add),
-    MoreBlack(R.drawable.ic_alicia_action_more),
-    EyeGray(R.drawable.ic_add_eye_gray),
-    VideoColor(R.drawable.ic_alicia_category_video),
-    PhotoColor(R.drawable.ic_alicia_category_photo),
-    DocumentColor(R.drawable.ic_alicia_category_document),
-    AudioColor(R.drawable.ic_alicia_category_audio),
-    ArchiveColor(R.drawable.ic_alicia_category_archive),
-    TrashGray(R.drawable.ic_alicia_category_trash),
-    RetryBlue(R.drawable.ic_alicia_action_retry),
-    PauseBlack(R.drawable.ic_alicia_action_pause),
-    PlayBlack(R.drawable.ic_alicia_action_resume),
-    RestoreGreen(R.drawable.ic_add_restore_action),
-    EditBlue(R.drawable.ic_add_edit_blue),
-    ProfileSettings(R.drawable.ic_add_profile_settings),
-    AccountSecurity(R.drawable.ic_add_account_security),
-    EnvironmentSettings(R.drawable.ic_add_environment_settings),
-    StorageDetails(R.drawable.ic_add_storage_details),
-    VersionUpdate(R.drawable.ic_add_version_update),
-    AccountManage(R.drawable.ic_add_account_manage),
-}
-
-@Composable
-internal fun ReferenceIcon(
-    asset: ReferenceAsset,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    opacity: Float = 1f,
-    tint: Color? = null,
-) {
-    Image(
-        painter = painterResource(asset.resId),
-        contentDescription = contentDescription,
-        modifier = modifier.size(24.dp).alpha(opacity),
-        contentScale = ContentScale.Fit,
-        colorFilter = tint?.let(ColorFilter::tint),
-    )
-}
-
-private fun navReferenceAsset(glyph: AliciaGlyph): ReferenceAsset? =
-    when (glyph) {
-        AliciaGlyph.Home -> ReferenceAsset.NavHome
-        AliciaGlyph.Folder -> ReferenceAsset.NavFiles
-        AliciaGlyph.Download -> ReferenceAsset.NavTransfer
-        AliciaGlyph.Person -> ReferenceAsset.NavProfile
-        else -> null
-    }
-
-private fun categoryReferenceAsset(category: StorageFileCategory?): ReferenceAsset =
-    when (category) {
-        StorageFileCategory.VIDEO -> ReferenceAsset.VideoColor
-        StorageFileCategory.IMAGE -> ReferenceAsset.PhotoColor
-        StorageFileCategory.DOCUMENT -> ReferenceAsset.DocumentColor
-        StorageFileCategory.AUDIO -> ReferenceAsset.AudioColor
-        StorageFileCategory.ARCHIVE -> ReferenceAsset.ArchiveColor
-        null -> ReferenceAsset.FolderSolidBlue
-    }
-
-private fun nodeReferenceAsset(node: StorageNode): ReferenceAsset =
-    when {
-        node.type == StorageNodeType.FOLDER -> ReferenceAsset.FolderSolidBlue
-        node.mimeType.orEmpty().startsWith("image/") -> ReferenceAsset.PhotoColor
-        node.mimeType.orEmpty().startsWith("video/") -> ReferenceAsset.VideoColor
-        node.mimeType.orEmpty().startsWith("audio/") -> ReferenceAsset.AudioColor
-        node.extension.orEmpty().lowercase() in setOf("zip", "rar", "7z", "tar", "gz") -> ReferenceAsset.ArchiveColor
-        else -> ReferenceAsset.DocumentColor
-    }
-
-@DrawableRes
-internal fun nodeIconDrawable(node: StorageNode): Int = nodeReferenceAsset(node).resId
 
 private enum class TransferStatusFilter {
     ALL,
@@ -595,370 +426,10 @@ internal fun AliciaConfirmDialog(
     }
 }
 
-private val LoginControlStyle = AddControlStyle(
-    ink = Ink,
-    hint = AliciaDesign.FormHint,
-    outline = AliciaDesign.FormOutline,
-    action = PrimaryBlue,
-    secondary = AliciaDesign.OutlinedSelection,
-    disabledSurface = AliciaDesign.Neutral,
-    disabledInk = AliciaDesign.DisabledInk,
-    outlineWidth = 1.dp,
-)
-
 private val DetailControlStyle = LoginControlStyle.copy(
     fieldHeight = 52.dp,
     secondaryInk = AliciaDesign.Brand,
 )
-
-private val OutlinedAliciaChipColors = AliciaChipColors(
-    selectedFill = AliciaDesign.OutlinedSelection,
-    selectedOutline = AliciaDesign.OutlinedSelectionLine,
-    unselectedFill = AliciaDesign.Neutral,
-    unselectedInk = Muted,
-)
-
-@Composable
-private fun LoginScreen(
-    submitting: Boolean,
-    sendingCode: Boolean,
-    registering: Boolean,
-    onLogin: (String, String) -> Unit,
-    onRequestResetCode: suspend (String) -> String,
-    onVerifyResetCode: suspend (String, String) -> String,
-    onResetPassword: suspend (String, String, String) -> String,
-    onNotice: (String) -> Unit,
-    onRequestRegistrationCode: (String) -> Unit,
-    onRegister: (String, String, String, String) -> Unit,
-) {
-    var authMode by rememberSaveable { mutableStateOf("login") }
-    var identifier by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var registerEmail by rememberSaveable { mutableStateOf("") }
-    var registerCode by rememberSaveable { mutableStateOf("") }
-    var registerNickname by rememberSaveable { mutableStateOf("") }
-    var registerPassword by rememberSaveable { mutableStateOf("") }
-    var registerPasswordVisible by rememberSaveable { mutableStateOf(false) }
-    val busy = submitting || sendingCode || registering
-    val loginEnabled = !busy && identifier.isNotBlank() && password.isNotBlank()
-    val registerEnabled = !busy &&
-        registerEmail.isNotBlank() &&
-        registerCode.isNotBlank() &&
-        registerNickname.isNotBlank() &&
-        registerPassword.isNotBlank()
-    val cardCorner = 26.dp
-    val loginShape = RoundedCornerShape(cardCorner)
-    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 16.dp else 23.dp
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScreenBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = pageInset, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(modifier = Modifier.height(14.dp))
-            LoginBrandHeader()
-            Spacer(modifier = Modifier.height(30.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        val radius = cardCorner.toPx()
-                        val verticalOffset = 2.dp.toPx()
-                        // Layer translucent fills so the card edge stays soft across Android renderers.
-                        for (step in 10 downTo 1) {
-                            val spread = step.dp.toPx()
-                            val expansion = 2 * spread
-                            drawRoundRect(
-                                color = Color(0xFF4769A3).copy(alpha = .005f),
-                                topLeft = Offset(-spread, verticalOffset - spread),
-                                size = Size(size.width + expansion, size.height + expansion),
-                                cornerRadius = CornerRadius(radius + spread),
-                            )
-                        }
-                    }
-                    .clip(loginShape)
-                    .background(PanelWhite)
-                    .addCardChrome(loginShape)
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
-            ) authCard@{
-                if (authMode == "recover") {
-                    PasswordRecoveryForm(
-                        initialEmail = identifier.takeIf { '@' in it }.orEmpty(),
-                        style = LoginControlStyle,
-                        sendCode = onRequestResetCode,
-                        verifyCode = onVerifyResetCode,
-                        resetPassword = onResetPassword,
-                        onBack = { authMode = "login" },
-                        onSuccess = { email, message ->
-                            identifier = email
-                            password = ""
-                            authMode = "login"
-                            onNotice(message)
-                        },
-                    )
-                    return@authCard
-                }
-                Text(
-                    text = if (authMode == "login") "欢迎回来" else "创建账号",
-                    color = Ink,
-                    fontSize = 23.sp,
-                    lineHeight = 29.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Spacer(modifier = Modifier.height(5.dp))
-                Text(
-                    text = if (authMode == "login") "登录后继续管理你的云端文件" else "使用邮箱验证码开通个人空间",
-                    color = Muted,
-                    fontSize = 13.sp,
-                )
-                Spacer(modifier = Modifier.height(22.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    AliciaChip(
-                        label = "登录",
-                        selected = authMode == "login",
-                        onClick = { authMode = "login" },
-                        modifier = Modifier.weight(1f),
-                        colors = OutlinedAliciaChipColors,
-                    )
-                    AliciaChip(
-                        label = "注册",
-                        selected = authMode == "register",
-                        onClick = { authMode = "register" },
-                        modifier = Modifier.weight(1f),
-                        colors = OutlinedAliciaChipColors,
-                    )
-                }
-                Spacer(modifier = Modifier.height(18.dp))
-
-                if (authMode == "login") {
-                    AddTextField(
-                        style = LoginControlStyle,
-                        value = identifier,
-                        onValueChange = { identifier = it },
-                        label = "手机号或邮箱",
-                        placeholder = "请输入手机号或邮箱",
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    AddTextField(
-                        style = LoginControlStyle,
-                        value = password,
-                        onValueChange = { password = it },
-                        label = "密码",
-                        placeholder = "请输入登录密码",
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                if (loginEnabled) onLogin(identifier.trim(), password)
-                            },
-                        ),
-                        trailingContent = {
-                            PasswordVisibilityButton(
-                                visible = passwordVisible,
-                                onToggle = { passwordVisible = !passwordVisible },
-                            )
-                        },
-                    )
-                    Spacer(modifier = Modifier.height(22.dp))
-                    AddActionButton(
-                        style = LoginControlStyle,
-                        label = if (submitting) "正在登录..." else "登录",
-                        onClick = { onLogin(identifier.trim(), password) },
-                        primary = true,
-                        enabled = loginEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                    )
-                    TextButton(
-                        onClick = { password = ""; authMode = "recover" },
-                        enabled = !busy,
-                    ) { Text("忘记密码") }
-                } else {
-                    AddTextField(
-                        style = LoginControlStyle,
-                        value = registerEmail,
-                        onValueChange = { registerEmail = it },
-                        label = "邮箱",
-                        placeholder = "请输入邮箱",
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-                        AddTextField(
-                            style = LoginControlStyle,
-                            value = registerCode,
-                            onValueChange = { value -> registerCode = value.filter(Char::isDigit).take(6) },
-                            label = "验证码",
-                            placeholder = "6 位数字",
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Next,
-                            ),
-                        )
-                        AddActionButton(
-                            style = LoginControlStyle,
-                            label = if (sendingCode) "发送中" else "发送",
-                            onClick = { onRequestRegistrationCode(registerEmail.trim()) },
-                            primary = false,
-                            enabled = !busy && registerEmail.isNotBlank(),
-                            modifier = Modifier
-                                .width(92.dp)
-                                .height(54.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    AddTextField(
-                        style = LoginControlStyle,
-                        value = registerNickname,
-                        onValueChange = { registerNickname = it },
-                        label = "昵称",
-                        placeholder = "请输入昵称",
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    AddTextField(
-                        style = LoginControlStyle,
-                        value = registerPassword,
-                        onValueChange = { registerPassword = it },
-                        label = "密码",
-                        placeholder = "至少 6 位",
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        visualTransformation = if (registerPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                if (registerEnabled) {
-                                    onRegister(registerEmail.trim(), registerCode.trim(), registerNickname.trim(), registerPassword)
-                                }
-                            },
-                        ),
-                        trailingContent = {
-                            PasswordVisibilityButton(
-                                visible = registerPasswordVisible,
-                                onToggle = { registerPasswordVisible = !registerPasswordVisible },
-                            )
-                        },
-                    )
-                    Spacer(modifier = Modifier.height(22.dp))
-                    AddActionButton(
-                        style = LoginControlStyle,
-                        label = if (registering) "正在注册..." else "注册并登录",
-                        onClick = { onRegister(registerEmail.trim(), registerCode.trim(), registerNickname.trim(), registerPassword) },
-                        primary = true,
-                        enabled = registerEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun LoginBrandHeader() {
-    Box(
-        modifier = Modifier
-            .size(width = 160.dp, height = 104.dp)
-            .drawBehind {
-                val blueCenter = Offset(center.x - 9.dp.toPx(), center.y)
-                val violetCenter = Offset(center.x + 12.dp.toPx(), center.y + 7.dp.toPx())
-                val blueRadius = 76.dp.toPx()
-                val violetRadius = 66.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFB2D8FF).copy(alpha = .28f), Color.Transparent),
-                        center = blueCenter,
-                        radius = blueRadius,
-                    ),
-                    radius = blueRadius,
-                    center = blueCenter,
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFC5C5FF).copy(alpha = .2f), Color.Transparent),
-                        center = violetCenter,
-                        radius = violetRadius,
-                    ),
-                    radius = violetRadius,
-                    center = violetCenter,
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_alicia_cloud_logo),
-            contentDescription = null,
-            modifier = Modifier.size(104.dp),
-        )
-    }
-    Spacer(modifier = Modifier.height(18.dp))
-    Image(
-        painter = painterResource(R.drawable.alicia_login_wordmark),
-        contentDescription = "Alicia 云盘，轻量文件工作台",
-        modifier = Modifier.size(width = 156.dp, height = 72.dp),
-    )
-}
-
-@Composable
-private fun PasswordVisibilityButton(
-    visible: Boolean,
-    onToggle: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .noRippleClickable(
-                role = androidx.compose.ui.semantics.Role.Button,
-                onClickLabel = if (visible) "隐藏密码" else "显示密码",
-            ) { onToggle() },
-        contentAlignment = Alignment.Center,
-    ) {
-        ReferenceIcon(
-            asset = ReferenceAsset.EyeGray,
-            contentDescription = if (visible) "隐藏密码" else "显示密码",
-            modifier = Modifier.size(24.dp),
-            tint = if (visible) PrimaryBlueDeep else Color(0xFF64738F),
-        )
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2339,51 +1810,6 @@ internal fun HeaderIconButton(
                     .size(32.dp)
                     .scale(1.6f),
             )
-        }
-    }
-}
-
-private data class AliciaChipColors(
-    val selectedFill: Color,
-    val selectedOutline: Color,
-    val unselectedFill: Color,
-    val unselectedInk: Color,
-)
-
-private val DefaultAliciaChipColors = AliciaChipColors(
-    selectedFill = SoftBlue,
-    selectedOutline = PrimaryBlueDeep.copy(alpha = .55f),
-    unselectedFill = Color(0xFFF4F6FA),
-    unselectedInk = Ink,
-)
-
-@Composable
-private fun AliciaChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    colors: AliciaChipColors = DefaultAliciaChipColors,
-) {
-    Surface(
-        modifier = modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .noRippleClickable(onClick = onClick)
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.selectedOutline else Color.Transparent,
-                shape = RoundedCornerShape(14.dp),
-            ),
-        color = if (selected) colors.selectedFill else colors.unselectedFill,
-        shape = RoundedCornerShape(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, color = if (selected) PrimaryBlueDeep else colors.unselectedInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

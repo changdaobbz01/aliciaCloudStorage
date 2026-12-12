@@ -43,6 +43,16 @@ internal object AliciaDesign {
     val CapacityFill = Color(0xFF87F3ED)
 }
 
+internal val ScreenBackground = AliciaDesign.Background
+internal val PanelWhite = AliciaDesign.Surface
+internal val PrimaryBlue = AliciaDesign.Action
+internal val PrimaryBlueDeep = AliciaDesign.Brand
+internal val Ink = AliciaDesign.Ink
+internal val Muted = AliciaDesign.Muted
+internal val SoftLine = AliciaDesign.Line
+internal val SoftBlue = AliciaDesign.Selected
+internal val Danger = AliciaDesign.Error
+
 private val LightColors = lightColorScheme(
     primary = AliciaDesign.Brand,
     onPrimary = Color.White,

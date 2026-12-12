@@ -137,6 +137,12 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 `ALICIA_RAG_CONFIRMATION_MESSAGE` 用于配置用户点击“确认计划”后，移动端发给 RAG 的确认短语；RAG 会根据该短语继续生成受控的 `backendActionDraft`。
 
+## 界面模块
+
+`ui/AliciaCloudApp.kt` 负责应用入口、主页面切换和全局弹层。登录、注册和邮箱找回密码的界面集中在 `ui/LoginScreen.kt` 与 `ui/PasswordRecoveryForm.kt`，通过参数和回调接入身份服务。
+
+共享颜色与主题位于 `ui/AliciaTheme.kt`，表单、选项按钮和卡片描边位于 `ui/AddControls.kt`，已确认的图标资源映射与绘制入口位于 `ui/AliciaIcons.kt`。文件列表继续由 `ui/FilesScreen.kt` 承载，查询与分页规则由 `ExplorerRequestPolicy.kt` 管理。修改单个页面时优先在对应模块内完成，并复用共享样式与资源。
+
 ## 文件列表真机回归
 
 在仓库根目录用 Python 3.9+、项目 JDK、Android SDK 和已授权的 ADB 设备运行：
