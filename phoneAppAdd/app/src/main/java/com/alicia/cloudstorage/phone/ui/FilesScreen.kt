@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
@@ -65,7 +69,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -136,8 +142,11 @@ internal fun FilesScreen(
     onTrashSelected: () -> Unit,
     onRestoreSelected: () -> Unit,
     onDeleteSelectedForever: () -> Unit,
+    showSelectionDock: Boolean = true,
 ) {
     val selectedCount = explorer.selectedNodeIds.size
+    val narrow = LocalConfiguration.current.screenWidthDp < 360
+    val pageInset = if (narrow) 12.dp else 16.dp
     val title = when {
         trashMode -> "回收站"
         else -> "文件"
@@ -162,7 +171,7 @@ internal fun FilesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 18.dp, top = 16.dp, end = 18.dp),
+                .padding(start = pageInset, top = 16.dp, end = pageInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (selectedCount > 0) {
@@ -230,15 +239,16 @@ internal fun FilesScreen(
                         columns = GridCells.Fixed(3),
                         state = rememberLazyGridState(),
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 120.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (narrow) 18.dp else 24.dp),
                     ) {
                         gridItems(displayedItems, key = { it.id }) { node ->
                             NodeGridCard(
                                 node = node,
                                 baseUrl = baseUrl,
                                 authToken = authToken,
+                                nameLines = if (narrow) 2 else 1,
                                 selected = node.id in explorer.selectedNodeIds,
                                 highlighted = explorer.highlightedNodeId == node.id,
                                 transfer = transfers.firstOrNull { task ->
@@ -259,13 +269,14 @@ internal fun FilesScreen(
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(displayedItems, key = { it.id }) { node ->
+                        itemsIndexed(displayedItems, key = { _, node -> node.id }) { index, node ->
                             NodeListItem(
                                 node = node,
                                 baseUrl = baseUrl,
                                 authToken = authToken,
+                                first = index == 0,
+                                last = index == displayedItems.lastIndex,
                                 selected = node.id in explorer.selectedNodeIds,
                                 highlighted = explorer.highlightedNodeId == node.id,
                                 transfer = transfers.firstOrNull { task ->
@@ -286,7 +297,7 @@ internal fun FilesScreen(
             }
         }
 
-        if (selectedCount > 0) {
+        if (selectedCount > 0 && showSelectionDock) {
             SelectionActionDock(
                 trashMode = trashMode,
                 busy = explorer.isBatchActing,
@@ -381,7 +392,7 @@ private fun FileHeader(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).offset(y = (-6).dp)) {
             Text(title, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Muted, fontSize = 13.sp)
         }
@@ -453,12 +464,11 @@ internal fun FilesSearchField(
         singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .border(1.5.dp, PrimaryBlueDeep, RoundedCornerShape(18.dp)),
+            .height(54.dp),
         shape = RoundedCornerShape(18.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color.Transparent,
-            unfocusedBorderColor = Color.Transparent,
+            focusedBorderColor = PrimaryBlue,
+            unfocusedBorderColor = Color(0xFFD8E4F5),
             focusedContainerColor = Color.White,
             unfocusedContainerColor = Color.White,
             cursorColor = PrimaryBlueDeep,
@@ -472,7 +482,7 @@ internal fun FilesSearchField(
                     .scale(1.45f),
             )
         },
-        placeholder = { Text(placeholder, color = SoftText, fontSize = 15.sp) },
+        placeholder = { Text(placeholder, color = Muted, fontSize = 14.sp) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
         trailingIcon = {
@@ -546,18 +556,21 @@ private fun FileSortViewRow(
         FileToolbarIconButton(
             asset = if (gridMode) ReferenceAsset.ListBlack else ReferenceAsset.ListBlue,
             contentDescription = "列表视图",
+            selected = !gridMode,
             onClick = { onGridMode(false) },
         )
         Spacer(Modifier.width(6.dp))
         FileToolbarIconButton(
             asset = if (gridMode) ReferenceAsset.GridBlue else ReferenceAsset.GridBlack,
             contentDescription = "宫格视图",
+            selected = gridMode,
             onClick = { onGridMode(true) },
         )
         Spacer(Modifier.width(6.dp))
         FileToolbarIconButton(
             asset = ReferenceAsset.FilterBlack,
             contentDescription = if (filterActive) "筛选设置，已启用" else "筛选设置",
+            selected = filterActive,
             tint = if (filterActive) PrimaryBlueDeep else null,
             onClick = onFilter,
         )
@@ -576,7 +589,9 @@ private fun FileSortSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = ScreenBackground,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = {
             Box(
@@ -590,7 +605,7 @@ private fun FileSortSheet(
         },
     ) {
         Column(
-            modifier = Modifier.padding(start = 20.dp, top = 2.dp, end = 20.dp),
+            modifier = Modifier.padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("排序方式", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -656,6 +671,7 @@ private fun FileSortSheet(
 private fun FileToolbarIconButton(
     asset: ReferenceAsset,
     contentDescription: String,
+    selected: Boolean,
     tint: Color? = null,
     onClick: () -> Unit,
 ) {
@@ -663,6 +679,7 @@ private fun FileToolbarIconButton(
         modifier = Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) SoftBlue else Color.Transparent)
             .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -687,10 +704,13 @@ private fun FileFilterSheet(
 ) {
     var draftCategory by rememberSaveable(explorer.category) { mutableStateOf(explorer.category) }
     var draftFilter by rememberSaveable(explorer.filter) { mutableStateOf(explorer.filter) }
+    val typeWidth = minOf(85.dp, ((LocalConfiguration.current.screenWidthDp - 68).coerceAtLeast(0) / 3f).dp)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = ScreenBackground,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = {
             Box(
@@ -705,7 +725,7 @@ private fun FileFilterSheet(
     ) {
         Column(
             modifier = Modifier.padding(start = 20.dp, top = 2.dp, end = 20.dp, bottom = 0.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             Text("筛选设置", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
 
@@ -713,7 +733,8 @@ private fun FileFilterSheet(
                 Text("文件类型", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    maxItemsInEachRow = 3,
+                    horizontalArrangement = Arrangement.spacedBy(13.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     fileCategories.forEach { category ->
@@ -724,7 +745,7 @@ private fun FileFilterSheet(
                                 draftCategory = category.category
                                 draftFilter = if (category.category == null) StorageNodeFilter.ALL else StorageNodeFilter.FILE
                             },
-                            modifier = Modifier.width(86.dp),
+                            modifier = Modifier.width(typeWidth),
                         )
                     }
                 }
@@ -732,7 +753,7 @@ private fun FileFilterSheet(
 
             if (draftCategory == null) {
                 Text("内容类型", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(13.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(
                         StorageNodeFilter.ALL to "全部",
                         StorageNodeFilter.FOLDER to "文件夹",
@@ -792,10 +813,10 @@ private fun FilterSheetChoice(
             .noRippleClickable(onClick = onClick)
             .border(
                 width = 1.2.dp,
-                color = if (selected) PrimaryBlueDeep.copy(alpha = 0.72f) else Color.Transparent,
+                color = if (selected) Color(0xFF8AB5F3) else SoftLine,
                 shape = RoundedCornerShape(13.dp),
             ),
-        color = if (selected) SoftBlue else Color(0xFFF5F6FA),
+        color = if (selected) SoftBlue else PanelWhite,
         shape = RoundedCornerShape(13.dp),
     ) {
         Row(
@@ -819,7 +840,7 @@ private fun FilterFooterButton(
         modifier = modifier
             .height(54.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (primary) PrimaryBlueDeep else Color(0xFFEFF1F6))
+            .background(if (primary) PrimaryBlue else AliciaDesign.Neutral)
             .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -857,10 +878,10 @@ private fun CrumbStrip(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .noRippleClickable { onCrumb(index) },
-                    color = Color(0xFFF1F3F8),
+                    color = if (index == breadcrumbs.lastIndex) SoftBlue else Color(0xFFF1F3F8),
                     shape = RoundedCornerShape(999.dp),
                 ) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (index == 0) {
                             ReferenceIcon(
                                 ReferenceAsset.HomeBlue,
@@ -885,6 +906,8 @@ private fun NodeListItem(
     node: StorageNode,
     baseUrl: String,
     authToken: String,
+    first: Boolean,
+    last: Boolean,
     selected: Boolean,
     highlighted: Boolean,
     transfer: TransferTask?,
@@ -892,55 +915,54 @@ private fun NodeListItem(
     onLongPress: () -> Unit,
     onToggleSelection: () -> Unit,
 ) {
-    val borderColor = when {
-        highlighted -> PrimaryBlue.copy(alpha = 0.7f)
-        else -> Color.Transparent
-    }
+    val shape = groupedCardShape(first, last)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .noRippleCombinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .border(if (highlighted) 1.2.dp else 0.dp, borderColor, RoundedCornerShape(18.dp)),
-        shape = RoundedCornerShape(18.dp),
-        color = Color.Transparent,
+            .then(
+                if (highlighted) Modifier.border(1.2.dp, PrimaryBlue.copy(alpha = 0.7f), shape)
+                else Modifier.groupedCardOutline(first, last),
+            ),
+        shape = shape,
+        color = if (selected) SoftBlue else PanelWhite,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(88.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            NodeThumbnailBox(
-                node = node,
-                baseUrl = baseUrl,
-                authToken = authToken,
-                modifier = Modifier.size(52.dp),
-                shape = RoundedCornerShape(10.dp),
-                backgroundColor = if (node.type == StorageNodeType.FILE && node.mimeType.orEmpty().startsWith("image/")) {
-                    nodeThumbnailBackground(node)
-                } else {
-                    Color.Transparent
-                },
-                fallbackIconScale = 1.45f,
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(node.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(formatNodeMeta(node), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (transfer != null) {
-                    LinearProgressIndicator(
-                        progress = { (transfer.progressPercent ?: 0) / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = PrimaryBlue,
-                        trackColor = Color(0xFFE7EDF8),
-                    )
-                }
+        Box {
+            if (!first) {
+                HorizontalDivider(Modifier.padding(start = 66.dp, end = 14.dp), color = SoftLine)
             }
-            SelectionCircle(selected = selected, onClick = onToggleSelection, size = 22.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 78.dp)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                NodeThumbnailBox(
+                    node = node,
+                    baseUrl = baseUrl,
+                    authToken = authToken,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    backgroundColor = if (node.type == StorageNodeType.FILE && node.mimeType.orEmpty().startsWith("image/")) {
+                        nodeThumbnailBackground(node)
+                    } else {
+                        Color.Transparent
+                    },
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(node.name, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(formatNodeMeta(node), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (transfer != null) {
+                        TransferProgressBar(
+                            progress = transferProgressFraction(transfer),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                SelectionCircle(selected = selected, onClick = onToggleSelection, size = 22.dp)
+            }
         }
     }
 }
@@ -951,6 +973,7 @@ private fun NodeGridCard(
     node: StorageNode,
     baseUrl: String,
     authToken: String,
+    nameLines: Int,
     selected: Boolean,
     highlighted: Boolean,
     transfer: TransferTask?,
@@ -958,23 +981,31 @@ private fun NodeGridCard(
     onLongPress: () -> Unit,
     onToggleSelection: () -> Unit,
 ) {
+    val folder = node.type == StorageNodeType.FOLDER
+    val tileShape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .noRippleCombinedClickable(onClick = onClick, onLongClick = onLongPress),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .clip(tileShape)
+                .then(
+                    if (folder) Modifier.background(Brush.linearGradient(listOf(Color(0xFFF9FBFF), Color(0xFFEAF2FC))))
+                    else Modifier,
+                )
                 .border(
-                    width = if (highlighted) 1.3.dp else 0.dp,
+                    width = if (highlighted || selected) 1.3.dp else if (folder) 1.dp else 0.dp,
                     color = when {
-                        highlighted -> PrimaryBlue.copy(alpha = 0.65f)
+                        highlighted || selected -> PrimaryBlue.copy(alpha = 0.65f)
+                        folder -> SoftLine
                         else -> Color.Transparent
                     },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = tileShape,
                 ),
         ) {
             NodeThumbnailBox(
@@ -982,8 +1013,9 @@ private fun NodeGridCard(
                 baseUrl = baseUrl,
                 authToken = authToken,
                 modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(16.dp),
-                fallbackIconScale = 2f,
+                shape = tileShape,
+                backgroundColor = if (folder) Color.Transparent else nodeThumbnailBackground(node),
+                fallbackIconScale = 1f,
             )
             SelectionCircle(
                 selected = selected,
@@ -1006,8 +1038,8 @@ private fun NodeGridCard(
                 )
             }
         }
-        Text(node.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(gridNodeMeta(node), color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(node.name, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, minLines = nameLines, maxLines = nameLines, overflow = TextOverflow.Ellipsis)
+        Text(gridNodeMeta(node), color = Muted, fontSize = 11.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

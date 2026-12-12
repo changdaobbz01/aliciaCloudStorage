@@ -23,6 +23,7 @@ import retrofit2.Response
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.net.URLDecoder
@@ -973,7 +974,7 @@ private class ProgressRequestBody(
     override fun writeTo(sink: BufferedSink) {
         val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
         var transferredBytes = 0L
-        onProgress(TransferProgress(transferredBytes = transferredBytes, totalBytes = totalBytes))
+        reportProgress(transferredBytes)
 
         file.inputStream().use { input ->
             while (true) {
@@ -983,13 +984,17 @@ private class ProgressRequestBody(
                 }
                 sink.write(buffer, 0, read)
                 transferredBytes += read.toLong()
-                onProgress(
-                    TransferProgress(
-                        transferredBytes = transferredBytes,
-                        totalBytes = totalBytes,
-                    ),
-                )
+                reportProgress(transferredBytes)
             }
+        }
+    }
+
+    private fun reportProgress(bytes: Long) {
+        try {
+            onProgress(TransferProgress(transferredBytes = bytes, totalBytes = totalBytes))
+        } catch (canceled: kotlinx.coroutines.CancellationException) {
+            // OkHttp's asynchronous request body expects an IO failure when the caller stops streaming.
+            throw InterruptedIOException("Upload canceled").apply { initCause(canceled) }
         }
     }
 }

@@ -642,7 +642,7 @@ private fun DetailMediaPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_add_audio_color),
+                    painter = painterResource(R.drawable.ic_alicia_category_audio),
                     contentDescription = null,
                     modifier = Modifier
                         .size(92.dp)
@@ -1219,16 +1219,7 @@ private fun DetailDivider() {
     )
 }
 
-private fun detailNodeIcon(node: StorageNode): Int = when {
-    node.type == StorageNodeType.FOLDER -> R.drawable.ic_add_folder_solid_blue
-    node.mimeType.orEmpty().startsWith("image/") -> R.drawable.ic_add_photo_color
-    node.mimeType.orEmpty().startsWith("video/") -> R.drawable.ic_add_video_color
-    node.mimeType.orEmpty().startsWith("audio/") -> R.drawable.ic_add_audio_color
-    node.extension.equals("zip", true) || node.extension.equals("rar", true) || node.extension.equals("7z", true) -> R.drawable.ic_add_archive_color
-    node.extension.equals("pdf", true) -> R.drawable.ic_add_pdf_red
-    node.extension.equals("doc", true) || node.extension.equals("docx", true) -> R.drawable.ic_add_doc_blue
-    else -> R.drawable.ic_add_document_color
-}
+private fun detailNodeIcon(node: StorageNode): Int = nodeIconDrawable(node)
 
 private fun detailDocumentTitle(node: StorageNode): String = when {
     node.extension.equals("pdf", true) -> "PDF 文档"

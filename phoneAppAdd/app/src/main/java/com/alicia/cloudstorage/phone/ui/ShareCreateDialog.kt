@@ -5,7 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,13 +44,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,13 +66,12 @@ import com.alicia.cloudstorage.phone.ShareCreateArgs
 import com.alicia.cloudstorage.phone.data.StorageNode
 import com.alicia.cloudstorage.phone.data.StorageNodeType
 
-private val ShareInk = Color(0xFF111827)
-private val ShareMuted = Color(0xFF8993A6)
-private val ShareBlue = Color(0xFF0B6BFF)
-private val ShareSoftBlue = Color(0xFFEAF2FF)
-private val ShareSoftGray = Color(0xFFF3F5FA)
-private val ShareLine = Color(0xFFE2E6EF)
-private val ShareBackground = Color(0xFFF7F8FD)
+private val ShareInk = AliciaDesign.Ink
+private val ShareMuted = AliciaDesign.Muted
+private val ShareBlue = AliciaDesign.Action
+private val ShareSoftGray = AliciaDesign.Neutral
+private val ShareLine = AliciaDesign.Line
+private val ShareBackground = AliciaDesign.Background
 
 data class ShareSelection(val nodes: List<StorageNode>) {
     init {
@@ -88,6 +96,7 @@ fun ShareCreateScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val selection = args.selection
+    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 18.dp
     val createdShare = state.createdShare
     var title by remember(selection.stateKey) { mutableStateOf(selection.defaultTitle) }
     var password by remember(selection.stateKey) { mutableStateOf("") }
@@ -118,7 +127,7 @@ fun ShareCreateScreen(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                        .padding(start = pageInset, end = pageInset, top = 10.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     ShareContentModule(selection, args.baseUrl, args.authToken)
@@ -154,7 +163,7 @@ fun ShareCreateScreen(
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         AddShareToggle("允许下载", allowDownload, !state.creating) { allowDownload = it }
                         AddShareToggle("允许保存到网盘", allowSave, !state.creating) { allowSave = it }
                     }
@@ -165,6 +174,7 @@ fun ShareCreateScreen(
                 }
 
                 ShareCreateActionBar(
+                    pageInset = pageInset,
                     creating = state.creating,
                     onCancel = onBack,
                     onCreate = {
@@ -219,7 +229,7 @@ private fun ShareActivityHeader(
             .fillMaxWidth()
             .statusBarsPadding()
             .height(70.dp)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -230,11 +240,10 @@ private fun ShareActivityHeader(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_add_back_black),
+                painter = painterResource(R.drawable.ic_alicia_chat_back),
                 contentDescription = "返回",
-                modifier = Modifier
-                    .size(38.dp)
-                    .scale(1.28f),
+                colorFilter = ColorFilter.tint(ShareInk),
+                modifier = Modifier.size(26.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -252,17 +261,19 @@ private fun ShareActivityHeader(
 
 @Composable
 private fun ShareCreateActionBar(
+    pageInset: Dp,
     creating: Boolean,
     onCancel: () -> Unit,
     onCreate: () -> Unit,
 ) {
-    Surface(color = Color.White, shadowElevation = 3.dp) {
+    Column(Modifier.fillMaxWidth().background(AliciaDesign.Surface)) {
+        HorizontalDivider(color = ShareLine)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = pageInset, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ShareDialogButton("取消", false, !creating, Modifier.weight(1f), onClick = onCancel)
@@ -352,18 +363,27 @@ private fun ShareCreatedPage(
 
 @Composable
 private fun ShareContentModule(selection: ShareSelection, baseUrl: String, authToken: String) {
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(ShareSoftGray)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .addCardChrome(shape)
+            .background(AliciaDesign.Surface, shape)
+            .padding(horizontal = 15.dp, vertical = 15.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("分享内容", color = ShareInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(8.dp))
-            Text("已选 ${selection.nodes.size} 项", color = ShareBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "已选 ${selection.nodes.size} 项",
+                modifier = Modifier.background(AliciaDesign.OutlinedSelection, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                color = AliciaDesign.Brand,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
             Spacer(Modifier.weight(1f))
             Text(
                 if (selection.containsFolder) "含文件夹" else formatShareBytes(selection.totalFileBytes),
@@ -371,6 +391,7 @@ private fun ShareContentModule(selection: ShareSelection, baseUrl: String, authT
                 fontSize = 12.sp,
             )
         }
+        Spacer(Modifier.height(8.dp))
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -380,7 +401,10 @@ private fun ShareContentModule(selection: ShareSelection, baseUrl: String, authT
             }
         }
         if (selection.containsFolder) {
-            Text("文件夹分享会包含其当前及后续新增的有效内容。", color = ShareMuted, fontSize = 12.sp)
+            Spacer(Modifier.height(5.dp))
+            HorizontalDivider(color = ShareLine)
+            Spacer(Modifier.height(9.dp))
+            Text("文件夹分享会包含其当前及后续新增的有效内容。", color = ShareMuted, fontSize = 12.sp, lineHeight = 20.sp)
         }
     }
 }
@@ -390,12 +414,12 @@ private fun ShareTargetRow(node: StorageNode, baseUrl: String, authToken: String
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .height(62.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShareTargetThumbnail(node, baseUrl, authToken)
         Spacer(Modifier.width(11.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 node.name,
                 color = ShareInk,
@@ -461,18 +485,7 @@ private fun ShareTargetFallback(node: StorageNode) {
 }
 
 @DrawableRes
-private fun shareNodeDrawable(node: StorageNode): Int {
-    val extension = node.extension.orEmpty().lowercase()
-    return when {
-        node.type == StorageNodeType.FOLDER -> R.drawable.ic_add_folder_solid_blue
-        node.mimeType.orEmpty().startsWith("image/") -> R.drawable.ic_add_photo_color
-        node.mimeType.orEmpty().startsWith("video/") -> R.drawable.ic_add_video_color
-        node.mimeType.orEmpty().startsWith("audio/") -> R.drawable.ic_add_audio_color
-        extension in setOf("zip", "rar", "7z", "tar", "gz") -> R.drawable.ic_add_archive_color
-        extension == "pdf" -> R.drawable.ic_add_pdf_red
-        else -> R.drawable.ic_add_document_color
-    }
-}
+private fun shareNodeDrawable(node: StorageNode): Int = nodeIconDrawable(node)
 
 @Composable
 private fun AddShareTextField(
@@ -483,28 +496,33 @@ private fun AddShareTextField(
     password: Boolean = false,
     onValueChange: (String) -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(15.dp)
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(label, color = ShareInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = ShareInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(color = ShareInk, fontSize = 15.sp),
+            interactionSource = interactionSource,
+            cursorBrush = SolidColor(ShareBlue),
             visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White)
-                .border(1.dp, ShareLine, RoundedCornerShape(12.dp)),
+                .clip(shape)
+                .background(AliciaDesign.Surface)
+                .border(1.dp, if (focused) ShareBlue else AliciaDesign.FormOutline, shape),
             decorationBox = { innerTextField ->
                 Box(
-                    modifier = Modifier.padding(horizontal = 14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
-                        Text(placeholder, color = ShareMuted, fontSize = 15.sp)
+                        Text(placeholder, color = AliciaDesign.FormHint, fontSize = 15.sp)
                     }
                     innerTextField()
                 }
@@ -521,17 +539,18 @@ private fun ShareExpiryOption(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) ShareSoftBlue else ShareSoftGray)
-            .then(if (selected) Modifier.border(1.dp, ShareBlue, RoundedCornerShape(10.dp)) else Modifier)
-            .noRippleClickable(enabled = enabled, onClick = onClick)
+            .clip(shape)
+            .background(if (selected) AliciaDesign.OutlinedSelection else ShareSoftGray)
+            .then(if (selected) Modifier.border(1.dp, AliciaDesign.OutlinedSelectionLine, shape) else Modifier)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .alpha(if (enabled) 1f else 0.55f),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (selected) ShareBlue else ShareInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (selected) AliciaDesign.Brand else ShareInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -541,7 +560,7 @@ private fun AddShareToggle(label: String, checked: Boolean, enabled: Boolean, on
         modifier = Modifier
             .fillMaxWidth()
             .height(42.dp)
-            .noRippleClickable(enabled = enabled) { onCheckedChange(!checked) }
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .alpha(if (enabled) 1f else 0.55f),
         verticalAlignment = Alignment.CenterVertically,
     ) {

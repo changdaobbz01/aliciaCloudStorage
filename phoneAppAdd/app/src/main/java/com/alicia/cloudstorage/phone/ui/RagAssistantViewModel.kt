@@ -302,6 +302,15 @@ internal class RagAssistantViewModel(
         }
         val clearPendingAttachments = uiState.value.pendingAttachments.isNotEmpty() &&
             !response.shouldRetainComposerAttachments()
+        val cancelledReviewIds = if (response.semanticFrame?.relation.equals("CANCELLATION", ignoreCase = true) &&
+            response.conversation?.hasPendingAction == false
+        ) {
+            uiState.value.messages.filter { it.plan != null && it.plan.executionReference == null }
+                .mapTo(mutableSetOf()) { it.id }
+        } else {
+            emptySet()
+        }
+        cancelledReviewIds.forEach(pendingActionMetadata::remove)
         if (assistantMessage.plan?.actionControls != null) {
             response.backendActionDraft
                 ?.takeIf { it.isClientActionMetadata() }
@@ -309,15 +318,19 @@ internal class RagAssistantViewModel(
         }
 
         _uiState.update { state ->
-            val nextMessages = if (replaceExistingMessage) {
-                state.messages.map { message ->
-                    if (message.id == assistantMessageId) assistantMessage else message
+            val messages = state.messages.map { message ->
+                when {
+                    replaceExistingMessage && message.id == assistantMessageId -> assistantMessage
+                    message.id in cancelledReviewIds -> message.copy(
+                        plan = message.plan?.copy(actionControls = null, clientActionControls = null),
+                        files = message.files.filterNot { it.selectionAction != null },
+                        resultSection = message.resultSection?.takeUnless { it.mode == AiChatResultMode.CANDIDATE_SELECTION },
+                    )
+                    else -> message
                 }
-            } else {
-                state.messages + assistantMessage
             }
             state.copy(
-                messages = nextMessages,
+                messages = if (replaceExistingMessage) messages else messages + assistantMessage,
                 sending = false,
                 online = true,
                 pendingAttachments = if (clearPendingAttachments) emptyList() else state.pendingAttachments,
@@ -369,8 +382,9 @@ internal class RagAssistantViewModel(
         }
 
         val message = uiState.value.messages.firstOrNull { it.id == messageId } ?: return
-        val planId = message.plan?.planId
-        val executionReference = message.plan?.executionReference
+        val plan = message.plan?.takeIf { it.actionControls != null } ?: return
+        val planId = plan.planId
+        val executionReference = plan.executionReference
         val draft = pendingActionMetadata[messageId]
         when (RagExecutionClientPolicy.route(
             executionReference = executionReference,
@@ -577,8 +591,9 @@ internal class RagAssistantViewModel(
             return
         }
         val message = uiState.value.messages.firstOrNull { it.id == messageId } ?: return
-        val planId = message.plan?.planId
-        val reference = message.plan?.executionReference
+        val plan = message.plan?.takeIf { it.actionControls != null } ?: return
+        val planId = plan.planId
+        val reference = plan.executionReference
         if (reference == null || !cloudExecutionEnabled) {
             pendingActionMetadata.remove(messageId)
             markReviewHandled(messageId)

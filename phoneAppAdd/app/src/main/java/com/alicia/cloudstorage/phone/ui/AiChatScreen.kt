@@ -4,9 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,8 +34,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddComment
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -57,18 +54,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
@@ -77,8 +72,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,15 +79,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
 import com.alicia.cloudstorage.phone.BuildConfig
 import com.alicia.cloudstorage.phone.ALICIA_SHARE_CLIP_LABEL
 import com.alicia.cloudstorage.phone.R
-import kotlin.math.roundToInt
 
-private val AiInk = Color(0xFF111827)
-private val AiMuted = Color(0xFF8993A6)
-private val AiLine = Color(0xFFE9EDF5)
-private val AiBlue = Color(0xFF087CFF)
-private val AiFieldFocusBlue = Color(0xFF005CFF)
+private val AiInk = AliciaDesign.Ink
+private val AiMuted = AliciaDesign.Muted
+private val AiLine = AliciaDesign.Line
+private val AiBlue = AliciaDesign.Brand
+private val AiFieldFocusBlue = AliciaDesign.Action
 private val AiOnline = Color(0xFF13C77A)
-private val AiMessageAvatarGap = 7.dp
+private val AiConversationBackground = Color(0xFFF8FAFF)
+private val AiUserMessageBackground = Color(0xFFEEF3FF)
+private val AiUserMessageOutline = Color(0xFFE0E8FB)
+private val AiComposerOutline = Color(0xFFDFE7F4)
+private val AiComposerHint = Color(0xFF687793)
+private val AiComposerAttachment = Color(0xFF64738F)
+private val AiWaitingDots = listOf(Color(0xFF8FAAD1), Color(0xFFA6BADB), Color(0xFFBBCBE5))
+private val AiMessageAvatarGap = 8.dp
 
 @Composable
 internal fun AiChatRoute(
@@ -259,7 +258,7 @@ internal fun AiConversationViewport(
     userDisplayName: String = "用户",
     modifier: Modifier = Modifier,
 ) {
-    val viewportShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    val viewportShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     val listState = rememberLazyListState()
     val showSendingPlaceholder = state.sending &&
         state.messages.lastOrNull()?.author != AiChatAuthor.ASSISTANT
@@ -305,11 +304,12 @@ internal fun AiConversationViewport(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .background(AiConversationBackground),
                 contentPadding = PaddingValues(
                     start = 10.dp,
                     top = 16.dp,
-                    end = 18.dp,
+                    end = 16.dp,
                     bottom = 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -338,7 +338,7 @@ internal fun AiConversationViewport(
                             message = AiChatMessage(
                                 id = Long.MIN_VALUE,
                                 author = AiChatAuthor.ASSISTANT,
-                                text = "安安正在思考...",
+                                text = "安安正在理解你的意思",
                             ),
                             userAvatarUrl = userAvatarUrl,
                             userDisplayName = userDisplayName,
@@ -380,7 +380,7 @@ private fun AiConversationHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .height(67.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -392,9 +392,10 @@ private fun AiConversationHeader(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_ai_back),
+                painter = painterResource(R.drawable.ic_alicia_chat_back),
                 contentDescription = "返回",
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(22.dp),
+                colorFilter = ColorFilter.tint(AiInk),
                 contentScale = ContentScale.Fit,
             )
         }
@@ -429,11 +430,11 @@ private fun AiConversationHeader(
                 .clickable(enabled = newConversationEnabled, onClick = onNewConversation),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AddComment,
+            Image(
+                painter = painterResource(R.drawable.ic_alicia_chat_new),
                 contentDescription = "新建对话",
-                tint = AiBlue.copy(alpha = if (newConversationEnabled) 1f else 0.42f),
-                modifier = Modifier.size(23.dp),
+                colorFilter = ColorFilter.tint(AiBlue.copy(alpha = if (newConversationEnabled) 1f else 0.42f)),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -458,20 +459,19 @@ private fun AiMessageItem(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val shape = RoundedCornerShape(15.dp)
+            val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
             Box(
                 modifier = Modifier
                     .widthIn(max = 248.dp)
-                    .clip(shape)
-                    .background(Color(0xFFF4F7FF))
-                    .border(1.dp, AiLine, shape),
+                    .background(AiUserMessageBackground, shape)
+                    .border(1.dp, AiUserMessageOutline, shape),
             ) {
                 Text(
                     text = message.text,
                     color = AiInk,
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+                    modifier = Modifier.padding(horizontal = 19.dp, vertical = 15.dp),
                 )
             }
             Spacer(modifier = Modifier.width(AiMessageAvatarGap))
@@ -493,7 +493,7 @@ private fun AiMessageItem(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 if (message.shareResult == null) {
-                    AiAssistantMessageBubble(message.text)
+                    AiAssistantMessageBubble(message.text, waiting = message.id == Long.MIN_VALUE)
                 } else {
                     AiShareResultBubble(message.shareResult)
                 }
@@ -643,22 +643,31 @@ private fun copyShareValue(context: Context, value: String): Boolean =
     }.isSuccess
 
 @Composable
-private fun AiAssistantMessageBubble(text: String) {
-    val shape = RoundedCornerShape(15.dp)
-    Box(
+private fun AiAssistantMessageBubble(text: String, waiting: Boolean) {
+    val shape = RoundedCornerShape(topStart = 6.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+    Row(
         modifier = Modifier
             .widthIn(max = 294.dp)
-            .clip(shape)
-            .background(Color.White)
-            .border(1.dp, AiLine, shape),
+            .background(Color.White, shape)
+            .border(1.dp, AiLine, shape)
+            .padding(horizontal = 15.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         AiMarkdownText(
             markdown = text,
-            color = AiInk,
+            color = if (waiting) AiMuted else AiInk,
             fontSize = 14.sp,
             lineHeight = 21.sp,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+            modifier = Modifier.weight(1f, fill = false),
         )
+        if (waiting) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                AiWaitingDots.forEach { color ->
+                    Box(Modifier.size(4.dp).background(color, CircleShape))
+                }
+            }
+        }
     }
 }
 
@@ -685,9 +694,9 @@ private fun AiResultSection(
     )
     val groupShape = RoundedCornerShape(8.dp)
     val headerIcon = if (files.all { it.type.equals("FOLDER", ignoreCase = true) }) {
-        R.drawable.ic_add_folder_solid_blue
+        R.drawable.ic_alicia_category_folder
     } else {
-        R.drawable.ic_ai_document
+        R.drawable.ic_alicia_category_document
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -942,9 +951,9 @@ private fun AiFileResultRow(
     onClick: () -> Unit,
 ) {
     val iconResource = if (file.type.equals("FOLDER", ignoreCase = true)) {
-        R.drawable.ic_add_folder_solid_blue
+        R.drawable.ic_alicia_category_folder
     } else {
-        R.drawable.ic_ai_document
+        R.drawable.ic_alicia_category_document
     }
 
     val rowModifier = Modifier
@@ -1085,7 +1094,7 @@ private fun AiMessageComposer(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         if (pendingAttachments.isNotEmpty()) {
@@ -1096,25 +1105,23 @@ private fun AiMessageComposer(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (hasAttachments) AiBlue.copy(alpha = 0.08f) else Color.Transparent)
-                    .clickable(enabled = !sending, onClick = onAttach)
-                    .alpha(if (sending) 0.35f else 1f),
+                    .clickable(enabled = !sending, onClick = onAttach),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AttachFile,
+                Image(
+                    painter = painterResource(R.drawable.ic_alicia_chat_attachment),
                     contentDescription = "添加附件",
-                    tint = if (hasAttachments) AiBlue else AiInk,
-                    modifier = Modifier.size(24.dp),
+                    colorFilter = ColorFilter.tint(if (hasAttachments) AiBlue else AiComposerAttachment),
+                    modifier = Modifier.size(20.dp),
                 )
                 if (hasAttachments) {
                     Box(
@@ -1142,9 +1149,7 @@ private fun AiMessageComposer(
                 value = value,
                 onValueChange = onValueChange,
                 onSend = { submitAiMessage(canSend, focusManager, onSend) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
+                modifier = Modifier.weight(1f),
             )
             Image(
                 painter = painterResource(
@@ -1152,7 +1157,7 @@ private fun AiMessageComposer(
                 ),
                 contentDescription = "发送",
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable(enabled = canSend) {
                         submitAiMessage(canSend, focusManager, onSend)
@@ -1230,7 +1235,7 @@ private fun AiPendingAttachmentChip(
             )
         } else {
             Image(
-                painter = painterResource(R.drawable.ic_ai_document),
+                painter = painterResource(R.drawable.ic_alicia_category_document),
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
                 contentScale = ContentScale.Fit,
@@ -1256,33 +1261,29 @@ private fun AiDraftField(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val focusAlpha by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
+    val outline by animateColorAsState(
+        targetValue = if (isFocused) AiFieldFocusBlue else AiComposerOutline,
         animationSpec = tween(durationMillis = 120),
         label = "ai-composer-focus",
     )
+    val shape = RoundedCornerShape(percent = 50)
 
-    Box(modifier = modifier) {
-        HorizontalStretchRaster(
-            resourceId = R.drawable.bg_ai_composer_field,
-            modifier = Modifier
-                .matchParentSize()
-                .alpha(1f - focusAlpha),
-        )
-        HorizontalStretchRaster(
-            resourceId = R.drawable.bg_ai_composer_field_focused,
-            modifier = Modifier
-                .matchParentSize()
-                .alpha(focusAlpha),
-        )
+    Box(
+        modifier = modifier
+            .heightIn(min = 38.dp)
+            .background(AiConversationBackground, shape)
+            .border(1.dp, outline, shape),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val textStyle = TextStyle(color = AiInk, fontSize = 13.sp, lineHeight = 19.sp)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            textStyle = TextStyle(color = AiInk, fontSize = 13.sp, lineHeight = 19.sp),
+                .padding(horizontal = 15.dp, vertical = 8.dp),
+            textStyle = textStyle,
             cursorBrush = SolidColor(AiFieldFocusBlue),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -1290,55 +1291,11 @@ private fun AiDraftField(
             decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
-                        Text(
-                            text = "问问安安...",
-                            color = Color(0xFFABB4C4),
-                            fontSize = 13.sp,
-                        )
+                        Text(text = "问问安安...", style = textStyle.copy(color = AiComposerHint))
                     }
                     innerTextField()
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun HorizontalStretchRaster(
-    @DrawableRes resourceId: Int,
-    modifier: Modifier = Modifier,
-) {
-    val image = ImageBitmap.imageResource(resourceId)
-    Canvas(modifier = modifier) {
-        val destinationWidth = size.width.roundToInt().coerceAtLeast(1)
-        val destinationHeight = size.height.roundToInt().coerceAtLeast(1)
-        val sourceCapWidth = (image.height / 2).coerceAtMost(image.width / 2)
-        val destinationCapWidth = (destinationHeight / 2).coerceAtMost(destinationWidth / 2)
-        val sourceCenterWidth = image.width - (sourceCapWidth * 2)
-        val destinationCenterWidth = destinationWidth - (destinationCapWidth * 2)
-
-        drawImage(
-            image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(sourceCapWidth, image.height),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(destinationCapWidth, destinationHeight),
-        )
-        if (sourceCenterWidth > 0 && destinationCenterWidth > 0) {
-            drawImage(
-                image = image,
-                srcOffset = IntOffset(sourceCapWidth, 0),
-                srcSize = IntSize(sourceCenterWidth, image.height),
-                dstOffset = IntOffset(destinationCapWidth, 0),
-                dstSize = IntSize(destinationCenterWidth, destinationHeight),
-            )
-        }
-        drawImage(
-            image = image,
-            srcOffset = IntOffset(image.width - sourceCapWidth, 0),
-            srcSize = IntSize(sourceCapWidth, image.height),
-            dstOffset = IntOffset(destinationWidth - destinationCapWidth, 0),
-            dstSize = IntSize(destinationCapWidth, destinationHeight),
         )
     }
 }

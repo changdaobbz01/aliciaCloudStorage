@@ -20,22 +20,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal object AliciaDesign {
+    val Background = Color(0xFFF4F6FC)
+    val Surface = Color.White
+    val Ink = Color(0xFF141A2B)
+    val Muted = Color(0xFF546278)
+    val Line = Color(0xFFE8EDF6)
+    val FormOutline = Color(0xFFDFE7F4)
+    val FormHint = Color(0xFF687793)
+    val DisabledInk = Color(0xFF8290A5)
+    val Brand = Color(0xFF185BD3)
+    val Action = Color(0xFF076BF1)
+    val Selected = Color(0xFFEDF4FF)
+    val Neutral = Color(0xFFEDF0F7)
+    val OutlinedSelection = Color(0xFFE7F0FF)
+    val OutlinedSelectionLine = Color(0xFFD7E5FF)
+    val Error = Color(0xFFB04449)
+    val InactiveProgress = Color(0xFF8797B1)
+    val CapacityStart = Color(0xFF0B5CD5)
+    val CapacityMiddle = Color(0xFF294CCC)
+    val CapacityEnd = Color(0xFF623BD0)
+    val CapacityFill = Color(0xFF87F3ED)
+}
+
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF2563FF),
+    primary = AliciaDesign.Brand,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFF1F6FF),
-    onPrimaryContainer = Color(0xFF1A49BF),
-    secondary = Color(0xFF6F7B93),
+    primaryContainer = AliciaDesign.Selected,
+    onPrimaryContainer = AliciaDesign.Brand,
+    secondary = AliciaDesign.Muted,
     onSecondary = Color.White,
     tertiary = Color(0xFFFF8B5B),
     onTertiary = Color.White,
-    background = Color(0xFFFAFBFD),
-    onBackground = Color(0xFF161C2E),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF161C2E),
-    surfaceVariant = Color(0xFFF7F9FC),
-    onSurfaceVariant = Color(0xFF7B8599),
-    outline = Color(0xFFEDF1F6),
+    background = AliciaDesign.Background,
+    onBackground = AliciaDesign.Ink,
+    surface = AliciaDesign.Surface,
+    onSurface = AliciaDesign.Ink,
+    surfaceVariant = AliciaDesign.Neutral,
+    onSurfaceVariant = AliciaDesign.Muted,
+    outline = AliciaDesign.Line,
+    error = AliciaDesign.Error,
 )
 
 private val AliciaShapes = Shapes(

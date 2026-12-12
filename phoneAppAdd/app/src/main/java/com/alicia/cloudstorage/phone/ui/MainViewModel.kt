@@ -50,9 +50,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -153,10 +154,13 @@ data class TransferTask(
     val locationLabel: String? = null,
     val errorMessage: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
+    val paused: Boolean = false,
+    val bytesPerSecond: Long? = null,
     val canRetryUpload: Boolean = false,
     val cancelPending: Boolean = false,
 )
 
+private data class TransferSpeedSample(val timeMillis: Long, val bytes: Long, val rate: Long? = null)
 data class FilePreviewState(
     val visible: Boolean = false,
     val loading: Boolean = false,
@@ -330,9 +334,11 @@ class MainViewModel internal constructor(
     private var trashRefreshJob: Job? = null
     private var trashRefreshGeneration = 0L
     private var nextTransferId = 1L
+    private val transferJobs = ConcurrentHashMap<Long, Job>()
+    private val transferPauseGates = ConcurrentHashMap<Long, MutableStateFlow<Boolean>>()
+    private val transferSpeedSamples = ConcurrentHashMap<Long, TransferSpeedSample>()
     private data class UploadRun(val file: ResolvedLocalUploadFile, val transfer: MultipartUpload = MultipartUpload())
     private val uploadRuns = mutableMapOf<Long, UploadRun>()
-    private val transferJobs = ConcurrentHashMap<Long, Job>()
     private val transferHistoryCoordinator = TransferHistoryCoordinator(
         persistence = transferHistoryPersistence,
         scope = viewModelScope,
@@ -360,9 +366,7 @@ class MainViewModel internal constructor(
         }
 
         viewModelScope.launch {
-            transferJobs.values.forEach { job -> job.cancel() }
-            transferJobs.clear()
-            uploadRuns.clear()
+            cancelAllTransferJobs()
             transferHistoryCoordinator.clearActive()
             nextTransferId = 1L
             cancelManualRefreshLoading()
@@ -657,7 +661,7 @@ class MainViewModel internal constructor(
                     task.status == TransferStatus.QUEUED ||
                         task.status == TransferStatus.PREPARING ||
                         task.status == TransferStatus.RUNNING ||
-                        ((task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) && task.status == TransferStatus.FAILED)
+                        (task.status == TransferStatus.FAILED && (task.kind == TransferKind.DOWNLOAD || task.canRetryUpload))
                 },
             )
         }
@@ -670,10 +674,11 @@ class MainViewModel internal constructor(
         val upload = uploadRuns[taskId]
         if (upload != null && upload.transfer.started) {
             if (!upload.transfer.requestCancel()) {
-                emitMessage("正在确认合并结果。如果传输失败，请点继续上传。")
+                emitMessage("正在确认合并结果。如果传输失败，请点重试。")
                 return
             }
-            updateTransfer(taskId) { it.copy(cancelPending = true) }
+            transferPauseGates.remove(taskId)?.value = true
+            updateTransfer(taskId) { it.copy(cancelPending = true, paused = false) }
             if (task.status == TransferStatus.FAILED) retryTransfer(taskId)
             return
         }
@@ -684,6 +689,34 @@ class MainViewModel internal constructor(
                 status = TransferStatus.CANCELED,
                 errorMessage = null,
             )
+        }
+    }
+
+    fun toggleTransferPause(taskId: Long) {
+        if (transferJobs[taskId]?.isActive != true) return
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
+        if (task.status != TransferStatus.RUNNING || task.cancelPending) return
+
+        transferSpeedSamples.remove(taskId)
+        if (task.paused) {
+            updateTransfer(taskId) { it.copy(paused = false, bytesPerSecond = null) }
+            transferPauseGates.remove(taskId)?.value = true
+        } else {
+            transferPauseGates[taskId] = MutableStateFlow(false)
+            updateTransfer(taskId) { it.copy(paused = true, bytesPerSecond = null) }
+        }
+    }
+
+    fun retryTransfer(taskId: Long) {
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
+        if (task.kind == TransferKind.DOWNLOAD) {
+            retryDownloadTransfer(taskId)
+            return
+        }
+        val session = authenticatedSession() ?: return
+        val run = uploadRuns[taskId] ?: return
+        if (task.status == TransferStatus.FAILED && transferJobs[taskId]?.isActive != true) {
+            startUploadTransfer(session, taskId, run, null)
         }
     }
 
@@ -1367,9 +1400,7 @@ class MainViewModel internal constructor(
                     newPassword = trimmedNewPassword,
                 )
             }.onSuccess { response ->
-                transferJobs.values.forEach { job -> job.cancel() }
-                transferJobs.clear()
-                uploadRuns.clear()
+                cancelAllTransferJobs()
                 transferHistoryCoordinator.clearActive()
                 nextTransferId = 1L
                 cancelManualRefreshLoading()
@@ -1731,19 +1762,6 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun retryTransfer(taskId: Long) {
-        val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
-        if (task.kind == TransferKind.DOWNLOAD) {
-            retryDownloadTransfer(taskId)
-            return
-        }
-        val session = authenticatedSession() ?: return
-        val run = uploadRuns[taskId] ?: return
-        if (task.status == TransferStatus.FAILED && transferJobs[taskId]?.isActive != true) {
-            startUploadTransfer(session, taskId, run, null)
-        }
-    }
-
     private fun startUploadTransfer(session: AuthSession, taskId: Long, run: UploadRun, summary: UploadBatchSummary?): Job {
         updateTransfer(taskId) { it.copy(status = TransferStatus.PREPARING, errorMessage = null, canRetryUpload = false) }
         val transfer = run.transfer
@@ -1776,7 +1794,7 @@ class MainViewModel internal constructor(
                     }
                 } else {
                     if (summary != null && summary.firstError == null) summary.firstError = error
-                    updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED, canRetryUpload = transfer.started,
+                    updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED, canRetryUpload = true,
                         errorMessage = error.readableMessage()) }
                 }
             } finally {
@@ -1785,8 +1803,7 @@ class MainViewModel internal constructor(
                 }
             }
         }
-        transferJobs[taskId] = job
-        job.invokeOnCompletion { transferJobs.remove(taskId, job) }
+        registerTransferJob(taskId, job)
         job.start()
         return job
     }
@@ -2852,8 +2869,7 @@ class MainViewModel internal constructor(
                 }
             }
         }
-        transferJobs[taskId] = taskJob
-        taskJob.invokeOnCompletion { transferJobs.remove(taskId) }
+        registerTransferJob(taskId, taskJob)
     }
 
     fun downloadArchiveToUri(nodeIds: List<Long>, destinationUri: Uri) {
@@ -2955,11 +2971,10 @@ class MainViewModel internal constructor(
                 }
             }
         }
-        transferJobs[taskId] = taskJob
-        taskJob.invokeOnCompletion { transferJobs.remove(taskId) }
+        registerTransferJob(taskId, taskJob)
     }
 
-    private fun retryDownloadTransfer(taskId: Long) {
+    fun retryDownloadTransfer(taskId: Long) {
         val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
 
         if (task.kind != TransferKind.DOWNLOAD || task.status != TransferStatus.FAILED) {
@@ -3107,8 +3122,7 @@ class MainViewModel internal constructor(
                 }
             }
         }
-        transferJobs[taskId] = taskJob
-        taskJob.invokeOnCompletion { transferJobs.remove(taskId) }
+        registerTransferJob(taskId, taskJob)
     }
 
     fun logout() {
@@ -3144,9 +3158,7 @@ class MainViewModel internal constructor(
     }
 
     private suspend fun clearLocalAuthenticatedState(baseUrl: String) {
-        transferJobs.values.forEach { job -> job.cancel() }
-        transferJobs.clear()
-        uploadRuns.clear()
+        cancelAllTransferJobs()
         transferHistoryCoordinator.clearActive()
         nextTransferId = 1L
         cancelManualRefreshLoading()
@@ -3785,8 +3797,8 @@ class MainViewModel internal constructor(
                 transfers = (listOf(task) + state.transfers).take(MAX_TRANSFER_HISTORY),
             )
         }
-        val retained = uiState.value.transfers.mapTo(mutableSetOf()) { it.id }
-        uploadRuns.keys.removeAll { it !in retained && transferJobs[it]?.isActive != true }
+        val retainedIds = uiState.value.transfers.mapTo(HashSet(), TransferTask::id)
+        uploadRuns.keys.removeAll { it !in retainedIds && transferJobs[it]?.isActive != true }
         transferHistoryCoordinator.persist(task, immediate = true)
         return task.id
     }
@@ -3798,12 +3810,22 @@ class MainViewModel internal constructor(
         _uiState.update { state ->
             state.copy(
                 transfers = state.transfers.map { task ->
-                    if (task.id == taskId) transform(task) else task
+                    if (task.id != taskId) return@map task
+                    val next = transform(task)
+                    if (next.status.isTerminalTransferStatus()) {
+                        next.copy(paused = false, bytesPerSecond = null)
+                    } else {
+                        next
+                    }
                 },
             )
         }
         val updatedTask = uiState.value.transfers.firstOrNull { task -> task.id == taskId }
         if (updatedTask != null) {
+            if (updatedTask.status.isTerminalTransferStatus()) {
+                transferPauseGates.remove(taskId)?.value = true
+                transferSpeedSamples.remove(taskId)
+            }
             transferHistoryCoordinator.persist(
                 task = updatedTask,
                 immediate = updatedTask.status.isTerminalTransferStatus(),
@@ -3812,9 +3834,29 @@ class MainViewModel internal constructor(
     }
 
     private fun updateTransferProgress(taskId: Long, progress: TransferProgress) {
-        if (transferJobs[taskId]?.isCancelled == true) {
+        val job = transferJobs[taskId]
+        if (job?.isCancelled == true) {
             throw CancellationException()
         }
+        transferPauseGates[taskId]?.let { gate ->
+            if (!gate.value && job != null) {
+                // These callbacks execute on the upload worker or the download IO dispatcher.
+                runBlocking(job) { gate.first { it } }
+            }
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        val rate = transferSpeedSamples.compute(taskId) { _, previous ->
+            val bytes = progress.transferredBytes
+            when {
+                previous == null || bytes < previous.bytes -> TransferSpeedSample(now, bytes)
+                now - previous.timeMillis >= 500L -> {
+                    val bytesPerSecond = ((bytes - previous.bytes) * 1000.0 / (now - previous.timeMillis)).roundToLong()
+                    TransferSpeedSample(now, bytes, bytesPerSecond)
+                }
+                else -> previous
+            }
+        }?.rate
 
         updateTransfer(taskId) { task ->
             if (
@@ -3840,6 +3882,7 @@ class MainViewModel internal constructor(
                 transferredBytes = progress.transferredBytes,
                 totalBytes = totalBytes,
                 progressPercent = progressPercent,
+                bytesPerSecond = rate.takeUnless { task.paused },
                 errorMessage = null,
             )
         }
@@ -4143,12 +4186,29 @@ class MainViewModel internal constructor(
     override fun onCleared() {
         cancelExplorerRefreshes()
         appUpdateDownloadJob?.cancel()
-        transferJobs.values.forEach { job -> job.cancel() }
-        transferJobs.clear()
-        uploadRuns.clear()
+        cancelAllTransferJobs()
         transferHistoryCoordinator.close()
         clearPreviewArtifacts()
         super.onCleared()
+    }
+
+    private fun cancelAllTransferJobs() {
+        transferJobs.values.forEach(Job::cancel)
+        transferJobs.clear()
+        transferPauseGates.values.forEach { it.value = true }
+        transferPauseGates.clear()
+        transferSpeedSamples.clear()
+        uploadRuns.clear()
+    }
+
+    private fun registerTransferJob(taskId: Long, job: Job) {
+        transferJobs[taskId] = job
+        job.invokeOnCompletion {
+            if (transferJobs.remove(taskId, job)) {
+                transferPauseGates.remove(taskId)?.value = true
+                transferSpeedSamples.remove(taskId)
+            }
+        }
     }
 
     companion object {

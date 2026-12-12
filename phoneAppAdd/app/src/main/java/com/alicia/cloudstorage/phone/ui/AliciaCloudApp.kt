@@ -41,12 +41,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -84,7 +86,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Preview
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -124,6 +125,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -133,12 +136,24 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -170,25 +185,20 @@ import com.alicia.cloudstorage.phone.data.UserRole
 import com.alicia.cloudstorage.phone.data.isAdmin
 import com.alicia.cloudstorage.phone.data.isRagAdmin
 
-internal val ScreenBackground = Color(0xFFF7F8FD)
-private val PanelWhite = Color(0xFFFFFFFF)
-internal val PrimaryBlue = Color(0xFF0B6BFF)
-internal val PrimaryBlueDeep = Color(0xFF005BFF)
-internal val Ink = Color(0xFF111827)
-internal val Muted = Color(0xFF8993A6)
-private val SoftLine = Color(0xFFEDEFF6)
-internal val SoftBlue = Color(0xFFEAF2FF)
-internal val Danger = Color(0xFFE84D3D)
+internal val ScreenBackground = AliciaDesign.Background
+internal val PanelWhite = AliciaDesign.Surface
+internal val PrimaryBlue = AliciaDesign.Action
+internal val PrimaryBlueDeep = AliciaDesign.Brand
+internal val Ink = AliciaDesign.Ink
+internal val Muted = AliciaDesign.Muted
+internal val SoftLine = AliciaDesign.Line
+internal val SoftBlue = AliciaDesign.Selected
+internal val Danger = AliciaDesign.Error
 private val WarmOrange = Color(0xFFFF7A1A)
 private const val HOME_ASSISTANT_ART_ASPECT_RATIO = 1.8666667f
 
 internal fun Modifier.addCardChrome(shape: RoundedCornerShape): Modifier =
-    shadow(
-        elevation = 3.dp,
-        shape = shape,
-        ambientColor = Color.Black.copy(alpha = 0.012f),
-        spotColor = Color.Black.copy(alpha = 0.02f),
-    ).border(1.dp, SoftLine.copy(alpha = 0.76f), shape)
+    border(1.dp, SoftLine, shape)
 
 private data class NodeActionContext(
     val node: StorageNode,
@@ -232,59 +242,43 @@ internal enum class AliciaGlyph {
 }
 
 internal enum class ReferenceAsset(@DrawableRes val resId: Int) {
-    HomeBlack(R.drawable.ic_add_home_black),
+    NavHome(R.drawable.ic_alicia_nav_home),
+    NavFiles(R.drawable.ic_alicia_nav_files),
+    NavTransfer(R.drawable.ic_alicia_nav_transfer),
+    NavProfile(R.drawable.ic_alicia_nav_profile),
     HomeBlue(R.drawable.ic_add_home_blue),
     FolderBlack(R.drawable.ic_add_folder_black),
-    FolderBlue(R.drawable.ic_add_folder_blue),
-    FolderSolidBlue(R.drawable.ic_add_folder_solid_blue),
-    FolderOrange(R.drawable.ic_add_folder_orange),
-    FolderGray(R.drawable.ic_add_folder_gray),
-    TransferBlack(R.drawable.ic_add_transfer_black),
-    TransferBlue(R.drawable.ic_add_transfer_blue),
-    MeBlack(R.drawable.ic_add_me_black),
-    MeBlue(R.drawable.ic_add_me_blue),
+    FolderSolidBlue(R.drawable.ic_alicia_category_folder),
     SearchGray(R.drawable.ic_add_search_gray),
-    SearchBlue(R.drawable.ic_add_search_blue),
     ListBlack(R.drawable.ic_add_list_black),
     ListBlue(R.drawable.ic_add_list_blue),
     GridBlack(R.drawable.ic_add_grid_black),
     GridBlue(R.drawable.ic_add_grid_blue),
     FilterBlack(R.drawable.ic_add_filter_black),
-    RefreshBlack(R.drawable.ic_add_refresh_black),
+    RefreshBlack(R.drawable.ic_alicia_action_refresh),
     ChevronDownBlack(R.drawable.ic_add_chevron_down_black),
     ChevronRightGray(R.drawable.ic_add_chevron_right_gray),
     BackBlack(R.drawable.ic_add_back_black),
     CheckBlueCircle(R.drawable.ic_add_check_blue_circle),
     DownloadBlack(R.drawable.ic_add_download_black),
-    UploadBlue(R.drawable.ic_add_upload_blue),
-    UploadFileBlue(R.drawable.ic_add_upload_file_blue),
+    UploadFileBlue(R.drawable.ic_alicia_upload_other),
     CloudUploadBlue(R.drawable.ic_add_cloud_upload_blue),
-    NewFolderBlue(R.drawable.ic_add_new_folder_blue),
+    NewFolderBlue(R.drawable.ic_alicia_upload_new_folder),
     ShareBlack(R.drawable.ic_add_share_black),
     MoveBlack(R.drawable.ic_add_move_black),
     DeleteRed(R.drawable.ic_add_delete_red),
-    PlusBlue(R.drawable.ic_add_plus_blue),
-    BellBlack(R.drawable.ic_add_bell_black),
-    ExpandBlack(R.drawable.ic_add_expand_black),
-    MoreBlack(R.drawable.ic_add_more_black),
+    PlusBlue(R.drawable.ic_alicia_action_add),
+    MoreBlack(R.drawable.ic_alicia_action_more),
     EyeGray(R.drawable.ic_add_eye_gray),
-    InfoBlack(R.drawable.ic_add_info_black),
-    CloseBlack(R.drawable.ic_add_close_black),
-    VideoColor(R.drawable.ic_add_video_color),
-    PhotoColor(R.drawable.ic_add_photo_color),
-    DocumentColor(R.drawable.ic_add_document_color),
-    AudioColor(R.drawable.ic_add_audio_color),
-    ArchiveColor(R.drawable.ic_add_archive_color),
-    TrashGray(R.drawable.ic_add_trash_gray),
-    PdfRed(R.drawable.ic_add_pdf_red),
-    DocBlue(R.drawable.ic_add_doc_blue),
-    ImageGray(R.drawable.ic_add_image_gray),
-    VideoGray(R.drawable.ic_add_video_gray),
-    DocumentGray(R.drawable.ic_add_document_gray),
-    AudioGray(R.drawable.ic_add_audio_gray),
-    ArchiveGray(R.drawable.ic_add_archive_gray),
-    RetryBlue(R.drawable.ic_add_retry_blue),
-    CancelRed(R.drawable.ic_add_cancel_red),
+    VideoColor(R.drawable.ic_alicia_category_video),
+    PhotoColor(R.drawable.ic_alicia_category_photo),
+    DocumentColor(R.drawable.ic_alicia_category_document),
+    AudioColor(R.drawable.ic_alicia_category_audio),
+    ArchiveColor(R.drawable.ic_alicia_category_archive),
+    TrashGray(R.drawable.ic_alicia_category_trash),
+    RetryBlue(R.drawable.ic_alicia_action_retry),
+    PauseBlack(R.drawable.ic_alicia_action_pause),
+    PlayBlack(R.drawable.ic_alicia_action_resume),
     RestoreGreen(R.drawable.ic_add_restore_action),
     EditBlue(R.drawable.ic_add_edit_blue),
     ProfileSettings(R.drawable.ic_add_profile_settings),
@@ -312,12 +306,12 @@ internal fun ReferenceIcon(
     )
 }
 
-private fun navReferenceAsset(glyph: AliciaGlyph, selected: Boolean): ReferenceAsset? =
+private fun navReferenceAsset(glyph: AliciaGlyph): ReferenceAsset? =
     when (glyph) {
-        AliciaGlyph.Home -> if (selected) ReferenceAsset.HomeBlue else ReferenceAsset.HomeBlack
-        AliciaGlyph.Folder -> if (selected) ReferenceAsset.FolderSolidBlue else ReferenceAsset.FolderBlack
-        AliciaGlyph.Download -> if (selected) ReferenceAsset.TransferBlue else ReferenceAsset.TransferBlack
-        AliciaGlyph.Person -> if (selected) ReferenceAsset.MeBlue else ReferenceAsset.MeBlack
+        AliciaGlyph.Home -> ReferenceAsset.NavHome
+        AliciaGlyph.Folder -> ReferenceAsset.NavFiles
+        AliciaGlyph.Download -> ReferenceAsset.NavTransfer
+        AliciaGlyph.Person -> ReferenceAsset.NavProfile
         else -> null
     }
 
@@ -337,11 +331,12 @@ private fun nodeReferenceAsset(node: StorageNode): ReferenceAsset =
         node.mimeType.orEmpty().startsWith("image/") -> ReferenceAsset.PhotoColor
         node.mimeType.orEmpty().startsWith("video/") -> ReferenceAsset.VideoColor
         node.mimeType.orEmpty().startsWith("audio/") -> ReferenceAsset.AudioColor
-        node.extension.equals("zip", true) || node.extension.equals("rar", true) || node.extension.equals("7z", true) -> ReferenceAsset.ArchiveColor
-        node.extension.equals("pdf", true) -> ReferenceAsset.PdfRed
-        node.extension.equals("doc", true) || node.extension.equals("docx", true) -> ReferenceAsset.DocBlue
+        node.extension.orEmpty().lowercase() in setOf("zip", "rar", "7z", "tar", "gz") -> ReferenceAsset.ArchiveColor
         else -> ReferenceAsset.DocumentColor
     }
+
+@DrawableRes
+internal fun nodeIconDrawable(node: StorageNode): Int = nodeReferenceAsset(node).resId
 
 private enum class TransferStatusFilter {
     ALL,
@@ -350,7 +345,7 @@ private enum class TransferStatusFilter {
     FAILED,
 }
 
-private enum class MePage {
+internal enum class MePage {
     MAIN,
     PROFILE,
     SECURITY,
@@ -595,6 +590,29 @@ internal fun AliciaConfirmDialog(
     }
 }
 
+private val LoginControlStyle = AddControlStyle(
+    ink = Ink,
+    hint = AliciaDesign.FormHint,
+    outline = AliciaDesign.FormOutline,
+    action = PrimaryBlue,
+    secondary = AliciaDesign.OutlinedSelection,
+    disabledSurface = AliciaDesign.Neutral,
+    disabledInk = AliciaDesign.DisabledInk,
+    outlineWidth = 1.dp,
+)
+
+private val DetailControlStyle = LoginControlStyle.copy(
+    fieldHeight = 52.dp,
+    secondaryInk = AliciaDesign.Brand,
+)
+
+private val OutlinedAliciaChipColors = AliciaChipColors(
+    selectedFill = AliciaDesign.OutlinedSelection,
+    selectedOutline = AliciaDesign.OutlinedSelectionLine,
+    unselectedFill = AliciaDesign.Neutral,
+    unselectedInk = Muted,
+)
+
 @Composable
 private fun LoginScreen(
     submitting: Boolean,
@@ -620,7 +638,9 @@ private fun LoginScreen(
         registerCode.isNotBlank() &&
         registerNickname.isNotBlank() &&
         registerPassword.isNotBlank()
-    val loginShape = RoundedCornerShape(26.dp)
+    val cardCorner = 26.dp
+    val loginShape = RoundedCornerShape(cardCorner)
+    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 16.dp else 23.dp
 
     Box(
         modifier = Modifier
@@ -632,40 +652,34 @@ private fun LoginScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = pageInset, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(modifier = Modifier.height(14.dp))
-            Image(
-                painter = painterResource(R.drawable.ic_alicia_cloud_logo),
-                contentDescription = "Alicia 云盘",
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(RoundedCornerShape(28.dp)),
-                contentScale = ContentScale.Fit,
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Alicia 云盘",
-                color = Ink,
-                fontSize = 32.sp,
-                lineHeight = 38.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Spacer(modifier = Modifier.height(7.dp))
-            Text(
-                text = "轻量文件工作台",
-                color = Muted,
-                fontSize = 15.sp,
-            )
+            LoginBrandHeader()
             Spacer(modifier = Modifier.height(30.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .drawBehind {
+                        val radius = cardCorner.toPx()
+                        val verticalOffset = 2.dp.toPx()
+                        // Layer translucent fills so the card edge stays soft across Android renderers.
+                        for (step in 10 downTo 1) {
+                            val spread = step.dp.toPx()
+                            val expansion = 2 * spread
+                            drawRoundRect(
+                                color = Color(0xFF4769A3).copy(alpha = .005f),
+                                topLeft = Offset(-spread, verticalOffset - spread),
+                                size = Size(size.width + expansion, size.height + expansion),
+                                cornerRadius = CornerRadius(radius + spread),
+                            )
+                        }
+                    }
                     .clip(loginShape)
                     .background(PanelWhite)
-                    .border(1.dp, Color(0xFFE8EDF6), loginShape)
+                    .addCardChrome(loginShape)
                     .padding(horizontal = 20.dp, vertical = 22.dp),
             ) {
                 Text(
@@ -688,18 +702,21 @@ private fun LoginScreen(
                         selected = authMode == "login",
                         onClick = { authMode = "login" },
                         modifier = Modifier.weight(1f),
+                        colors = OutlinedAliciaChipColors,
                     )
                     AliciaChip(
                         label = "注册",
                         selected = authMode == "register",
                         onClick = { authMode = "register" },
                         modifier = Modifier.weight(1f),
+                        colors = OutlinedAliciaChipColors,
                     )
                 }
                 Spacer(modifier = Modifier.height(18.dp))
 
                 if (authMode == "login") {
                     AddTextField(
+                        style = LoginControlStyle,
                         value = identifier,
                         onValueChange = { identifier = it },
                         label = "手机号或邮箱",
@@ -713,6 +730,7 @@ private fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     AddTextField(
+                        style = LoginControlStyle,
                         value = password,
                         onValueChange = { password = it },
                         label = "密码",
@@ -738,6 +756,7 @@ private fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                     AddActionButton(
+                        style = LoginControlStyle,
                         label = if (submitting) "正在登录..." else "登录",
                         onClick = { onLogin(identifier.trim(), password) },
                         primary = true,
@@ -748,6 +767,7 @@ private fun LoginScreen(
                     )
                 } else {
                     AddTextField(
+                        style = LoginControlStyle,
                         value = registerEmail,
                         onValueChange = { registerEmail = it },
                         label = "邮箱",
@@ -762,6 +782,7 @@ private fun LoginScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                         AddTextField(
+                            style = LoginControlStyle,
                             value = registerCode,
                             onValueChange = { value -> registerCode = value.filter(Char::isDigit).take(6) },
                             label = "验证码",
@@ -774,6 +795,7 @@ private fun LoginScreen(
                             ),
                         )
                         AddActionButton(
+                            style = LoginControlStyle,
                             label = if (sendingCode) "发送中" else "发送",
                             onClick = { onRequestRegistrationCode(registerEmail.trim()) },
                             primary = false,
@@ -785,6 +807,7 @@ private fun LoginScreen(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     AddTextField(
+                        style = LoginControlStyle,
                         value = registerNickname,
                         onValueChange = { registerNickname = it },
                         label = "昵称",
@@ -795,6 +818,7 @@ private fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     AddTextField(
+                        style = LoginControlStyle,
                         value = registerPassword,
                         onValueChange = { registerPassword = it },
                         label = "密码",
@@ -822,6 +846,7 @@ private fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                     AddActionButton(
+                        style = LoginControlStyle,
                         label = if (registering) "正在注册..." else "注册并登录",
                         onClick = { onRegister(registerEmail.trim(), registerCode.trim(), registerNickname.trim(), registerPassword) },
                         primary = true,
@@ -835,6 +860,51 @@ private fun LoginScreen(
             Spacer(modifier = Modifier.height(18.dp))
         }
     }
+}
+
+@Composable
+private fun LoginBrandHeader() {
+    Box(
+        modifier = Modifier
+            .size(width = 160.dp, height = 104.dp)
+            .drawBehind {
+                val blueCenter = Offset(center.x - 9.dp.toPx(), center.y)
+                val violetCenter = Offset(center.x + 12.dp.toPx(), center.y + 7.dp.toPx())
+                val blueRadius = 76.dp.toPx()
+                val violetRadius = 66.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFB2D8FF).copy(alpha = .28f), Color.Transparent),
+                        center = blueCenter,
+                        radius = blueRadius,
+                    ),
+                    radius = blueRadius,
+                    center = blueCenter,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFC5C5FF).copy(alpha = .2f), Color.Transparent),
+                        center = violetCenter,
+                        radius = violetRadius,
+                    ),
+                    radius = violetRadius,
+                    center = violetCenter,
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_alicia_cloud_logo),
+            contentDescription = null,
+            modifier = Modifier.size(104.dp),
+        )
+    }
+    Spacer(modifier = Modifier.height(18.dp))
+    Image(
+        painter = painterResource(R.drawable.alicia_login_wordmark),
+        contentDescription = "Alicia 云盘，轻量文件工作台",
+        modifier = Modifier.size(width = 156.dp, height = 72.dp),
+    )
 }
 
 @Composable
@@ -854,9 +924,8 @@ private fun PasswordVisibilityButton(
         ReferenceIcon(
             asset = ReferenceAsset.EyeGray,
             contentDescription = if (visible) "隐藏密码" else "显示密码",
-            modifier = Modifier
-                .size(24.dp)
-                .alpha(if (visible) 1f else 0.68f),
+            modifier = Modifier.size(24.dp),
+            tint = if (visible) PrimaryBlueDeep else Color(0xFF64738F),
         )
     }
 }
@@ -1049,38 +1118,24 @@ private fun MainShell(
         Scaffold(
             containerColor = ScreenBackground,
             floatingActionButton = {
-            val addAvailable = visibleTab == AppTab.HOME || visibleTab == AppTab.FILES || visibleTab == AppTab.TRANSFERS
-            if (aiChatProgress < 0.999f && addAvailable && !isTrashMode && !selectionActive) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .offset(y = (-68).dp)
-                        .graphicsLayer {
+                val addAvailable = visibleTab == AppTab.HOME || visibleTab == AppTab.FILES || visibleTab == AppTab.TRANSFERS
+                if (aiChatProgress < 0.999f && addAvailable && !isTrashMode && !selectionActive) {
+                    AliciaFloatingAdd(
+                        modifier = Modifier.graphicsLayer {
                             alpha = 1f - aiChatProgress
                             translationY = fabExitDistance * aiChatProgress
                             val transitionScale = 1f - (0.04f * aiChatProgress)
                             scaleX = transitionScale
                             scaleY = transitionScale
-                        }
-                        .shadow(18.dp, CircleShape, ambientColor = PrimaryBlue.copy(alpha = 0.24f), spotColor = PrimaryBlue.copy(alpha = 0.38f))
-                        .clip(CircleShape)
-                        .noRippleClickable {
+                        },
+                        onClick = {
                             if (visibleTab == AppTab.HOME) {
                                 viewModel.applyFileCategory(null)
                             }
                             uploadSheetOpen = true
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ReferenceIcon(
-                        asset = ReferenceAsset.PlusBlue,
-                        contentDescription = "新增",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(1.55f),
                     )
                 }
-            }
             },
             bottomBar = {},
         ) { paddingValues ->
@@ -1166,6 +1221,7 @@ private fun MainShell(
                 onTrashSelected = viewModel::moveSelectedNodesToTrash,
                 onRestoreSelected = viewModel::restoreSelectedNodes,
                 onDeleteSelectedForever = viewModel::permanentlyDeleteSelectedNodes,
+                showSelectionDock = !moveSheetOpen,
             )
 
             AppTab.TRANSFERS -> TransferScreen(
@@ -1174,7 +1230,8 @@ private fun MainShell(
                 selectedTab = uiState.transferPanelTab,
                 onTab = viewModel::selectTransferPanelTab,
                 onCancel = viewModel::cancelTransfer,
-                onRetryTransfer = viewModel::retryTransfer,
+                onRetry = viewModel::retryTransfer,
+                onTogglePause = viewModel::toggleTransferPause,
             )
 
             AppTab.TEAM -> TeamScreen(
@@ -1523,7 +1580,23 @@ private fun MainShell(
 }
 
 @Composable
-private fun AliciaBottomBar(
+internal fun AliciaFloatingAdd(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .offset(x = (-9).dp, y = (-76).dp)
+            .then(modifier)
+            .shadow(6.dp, CircleShape, ambientColor = PrimaryBlue.copy(alpha = 0.24f), spotColor = PrimaryBlue.copy(alpha = 0.32f))
+            .clip(CircleShape)
+            .noRippleClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ReferenceIcon(ReferenceAsset.PlusBlue, "新增", Modifier.fillMaxSize().scale(1.04f))
+    }
+}
+
+@Composable
+internal fun AliciaBottomBar(
     selectedTab: AppTab,
     onSelect: (AppTab) -> Unit,
     onOpenAi: () -> Unit,
@@ -1686,8 +1759,7 @@ private fun AliciaNavItem(
     modifier: Modifier = Modifier,
 ) {
     val tint = if (selected) PrimaryBlueDeep else Color(0xFF121826)
-    val referenceAsset = navReferenceAsset(glyph, selected)
-        ?: if (selected) ReferenceAsset.FolderSolidBlue else ReferenceAsset.FolderBlack
+    val referenceAsset = navReferenceAsset(glyph) ?: ReferenceAsset.FolderBlack
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -1699,9 +1771,8 @@ private fun AliciaNavItem(
         ReferenceIcon(
             asset = referenceAsset,
             contentDescription = label,
-            modifier = Modifier
-                .size(34.dp)
-                .scale(1.5f),
+            modifier = Modifier.size(22.dp),
+            tint = tint,
         )
         Text(
             label,
@@ -1734,7 +1805,32 @@ private fun AiChatHostScreen(
 ) {
     val density = LocalDensity.current
     val conversationEnterDistance = with(density) { 28.dp.toPx() }
+    AiChatPresentation(paddingValues) { modifier ->
+        AiChatRoute(
+            onBack = onBack,
+            onFileMutation = onFileMutation,
+            onOpenFileResult = onOpenFileResult,
+            onClientUpload = onClientUpload,
+            onAttachFiles = onAttachFiles,
+            onClearAttachedFiles = onClearAttachedFiles,
+            ragBaseUrl = ragBaseUrl,
+            apiBaseUrl = apiBaseUrl,
+            cloudExecutionEnabled = cloudExecutionEnabled,
+            authToken = authToken,
+            userAvatarUrl = userAvatarUrl,
+            userDisplayName = userDisplayName,
+            currentFolderId = currentFolderId,
+            currentFolderPath = currentFolderPath,
+            modifier = modifier.graphicsLayer {
+                translationY = conversationEnterDistance * (1f - transitionProgress)
+            },
+        )
+    }
+}
 
+@Composable
+internal fun AiChatPresentation(paddingValues: PaddingValues, content: @Composable (Modifier) -> Unit) {
+    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 16.dp
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1749,37 +1845,16 @@ private fun AiChatHostScreen(
                 .fillMaxWidth(),
         )
         Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                HomeHeroHeader()
+            Box(modifier = Modifier.padding(horizontal = pageInset)) {
+                HomeHeroHeader(height = 159.dp)
             }
-            AiChatRoute(
-                onBack = onBack,
-                onFileMutation = onFileMutation,
-                onOpenFileResult = onOpenFileResult,
-                onClientUpload = onClientUpload,
-                onAttachFiles = onAttachFiles,
-                onClearAttachedFiles = onClearAttachedFiles,
-                ragBaseUrl = ragBaseUrl,
-                apiBaseUrl = apiBaseUrl,
-                cloudExecutionEnabled = cloudExecutionEnabled,
-                authToken = authToken,
-                userAvatarUrl = userAvatarUrl,
-                userDisplayName = userDisplayName,
-                currentFolderId = currentFolderId,
-                currentFolderPath = currentFolderPath,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .graphicsLayer {
-                        translationY = conversationEnterDistance * (1f - transitionProgress)
-                    },
-            )
+            content(Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
 
 @Composable
-private fun HomeScreen(
+internal fun HomeScreen(
     paddingValues: PaddingValues,
     user: User,
     baseUrl: String,
@@ -1798,13 +1873,14 @@ private fun HomeScreen(
     val usedBytes = overview?.usedBytes ?: user.usedBytes
     val totalBytes = overview?.totalSpaceBytes ?: user.storageQuotaBytes
     val recent = home.recentNodes.take(3)
+    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 16.dp
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues)
             .background(ScreenBackground),
-        contentPadding = PaddingValues(top = 18.dp, bottom = 18.dp),
+        contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
@@ -1813,12 +1889,13 @@ private fun HomeScreen(
                 avatarUrl = avatarUrl,
                 usedBytes = usedBytes,
                 totalBytes = totalBytes,
+                pageInset = pageInset,
                 onClick = onOpenFiles,
             )
         }
 
         item {
-            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+            Column(modifier = Modifier.padding(horizontal = pageInset)) {
                 SectionHeader(
                     title = "文件分类",
                     actionAsset = if (onSearchFiles != null) ReferenceAsset.SearchGray else null,
@@ -1836,7 +1913,7 @@ private fun HomeScreen(
                         onClear = { searchText = "" },
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 HomeCategoryPanel(
                     onOpenCategory = onOpenCategory,
                     onOpenTrash = onOpenTrash,
@@ -1845,14 +1922,14 @@ private fun HomeScreen(
         }
 
         item {
-            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+            Column(modifier = Modifier.padding(horizontal = pageInset)) {
                 SectionHeader(
                     title = "最近文件",
                     actionAsset = ReferenceAsset.RefreshBlack,
                     actionDescription = "刷新",
                     onAction = onRefresh,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 when {
                     home.error != null -> ErrorCard(home.error, onRefresh)
                     home.recentNodes.isNotEmpty() -> HomeRecentPanel(
@@ -1879,6 +1956,7 @@ private fun HomeTopSection(
     avatarUrl: String?,
     usedBytes: Long,
     totalBytes: Long?,
+    pageInset: Dp,
     onClick: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -1891,7 +1969,7 @@ private fun HomeTopSection(
         )
 
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = pageInset),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             HomeHeroHeader()
@@ -1907,20 +1985,22 @@ private fun HomeTopSection(
 }
 
 @Composable
-private fun HomeHeroHeader() {
+private fun HomeHeroHeader(height: Dp = 153.dp) {
+    val narrow = LocalConfiguration.current.screenWidthDp < 360
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(153.dp),
+            .height(height),
     ) {
-        Column(
+        Image(
+            painter = painterResource(R.drawable.alicia_home_title),
+            contentDescription = "Alicia 云盘，轻量文件工作台",
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = 28.dp),
-        ) {
-            Text("Alicia 云盘", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
-            Text("轻量文件工作台", color = Muted, fontSize = 14.sp)
-        }
+                .padding(top = 33.dp)
+                .size(width = if (narrow) 124.dp else 143.dp, height = if (narrow) 56.dp else 65.dp),
+            contentScale = ContentScale.Fit,
+        )
     }
 }
 
@@ -1933,7 +2013,20 @@ private fun HomeAssistantArtwork(
         HomeAssistantBackground(modifier = Modifier.matchParentSize())
         HomeAssistantPerson(
             aiChatOpen = aiChatOpen,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().then(
+                if (aiChatOpen) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        // Keep the full waving pose visible below the scroll viewport's top edge.
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = 0.97f
+                        scaleY = 0.97f
+                        translationX = size.width * 0.068f
+                        translationY = 10.dp.toPx()
+                    }
+                },
+            ),
         )
     }
 }
@@ -1980,51 +2073,53 @@ private fun HomeSpaceCard(
     } else {
         0f
     }
-    Surface(
+    val capacity = totalBytes?.takeIf { it > 0L }
+    val shape = RoundedCornerShape(19.dp)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .addCardChrome(RoundedCornerShape(24.dp))
-            .clip(RoundedCornerShape(24.dp))
-            .noRippleClickable(onClick = onClick),
-        color = Color.White,
-        shape = RoundedCornerShape(24.dp),
+            .shadow(
+                7.dp,
+                shape,
+                ambientColor = AliciaDesign.CapacityMiddle.copy(alpha = .18f),
+                spotColor = AliciaDesign.CapacityMiddle.copy(alpha = .18f),
+            )
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(AliciaDesign.CapacityStart, AliciaDesign.CapacityMiddle, AliciaDesign.CapacityEnd)))
+            .noRippleClickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 15.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Box(Modifier.border(1.dp, Color.White.copy(alpha = .7f), CircleShape).padding(1.dp)) {
+            Avatar(url = avatarUrl, fallback = user.nickname, size = 43.dp)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(url = avatarUrl, fallback = user.nickname, size = 54.dp)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("我的空间", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFFE8EDF7)),
-                    ) {
-                        if (progressFraction > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progressFraction)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(PrimaryBlueDeep),
-                            )
-                        }
-                    }
-                    Text("${formatBytes(usedBytes)} / ${totalBytes?.let(::formatBytes) ?: "无限制"}", color = PrimaryBlueDeep, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+                Text("我的空间", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 ReferenceIcon(
                     asset = ReferenceAsset.ChevronRightGray,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(15.dp),
+                    tint = Color.White,
                 )
+            }
+            TransferProgressBar(
+                progress = progressFraction,
+                modifier = Modifier.fillMaxWidth(),
+                color = AliciaDesign.CapacityFill,
+                track = Color.White.copy(alpha = .30f),
+                height = 5.dp,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${formatBytes(usedBytes)} / ${capacity?.let(::formatBytes) ?: "无限制"}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                if (capacity != null) {
+                    Text("可用 ${formatBytes((capacity - usedBytes).coerceAtLeast(0L))}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -2068,21 +2163,19 @@ private fun HomeCategoryItem(
 ) {
     Column(
         modifier = Modifier
-            .width(88.dp)
+            .width(79.dp)
+            .heightIn(min = 79.dp)
             .clip(RoundedCornerShape(18.dp))
-            .noRippleClickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .noRippleClickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically),
     ) {
         ReferenceIcon(
             asset = asset,
             contentDescription = null,
-            modifier = Modifier
-                .size(48.dp)
-                .scale(1.5f),
+            modifier = Modifier.size(48.dp),
         )
-        Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Ink, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -2101,10 +2194,11 @@ private fun HomeRecentPanel(
         shape = RoundedCornerShape(22.dp),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.Top,
         ) {
-            nodes.forEach { node ->
+            nodes.forEachIndexed { index, node ->
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 48.dp), color = SoftLine)
                 HomeRecentItem(
                     node = node,
                     baseUrl = baseUrl,
@@ -2126,10 +2220,10 @@ private fun HomeRecentItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .heightIn(min = 69.dp)
             .clip(RoundedCornerShape(12.dp))
             .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2137,10 +2231,9 @@ private fun HomeRecentItem(
             node = node,
             baseUrl = baseUrl,
             authToken = authToken,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(36.dp),
             shape = RoundedCornerShape(8.dp),
             backgroundColor = Color.Transparent,
-            fallbackIconScale = 1.25f,
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -2170,6 +2263,7 @@ internal fun HeaderIconButton(
     asset: ReferenceAsset,
     contentDescription: String,
     onClick: () -> Unit,
+    diameter: Dp = 44.dp,
 ) {
     var spinRequest by remember(asset) { mutableIntStateOf(0) }
     val rotation = remember(asset) { Animatable(0f) }
@@ -2188,7 +2282,7 @@ internal fun HeaderIconButton(
 
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(diameter)
             .clip(RoundedCornerShape(14.dp))
             .noRippleClickable {
                 if (asset == ReferenceAsset.RefreshBlack) {
@@ -2199,12 +2293,12 @@ internal fun HeaderIconButton(
         contentAlignment = Alignment.Center,
     ) {
         if (asset == ReferenceAsset.RefreshBlack) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
+            ReferenceIcon(
+                asset = ReferenceAsset.RefreshBlack,
                 contentDescription = contentDescription,
-                tint = PrimaryBlueDeep,
+                tint = PrimaryBlue,
                 modifier = Modifier
-                    .size(25.dp)
+                    .size(21.dp)
                     .rotate(rotation.value),
             )
         } else {
@@ -2219,12 +2313,27 @@ internal fun HeaderIconButton(
     }
 }
 
+private data class AliciaChipColors(
+    val selectedFill: Color,
+    val selectedOutline: Color,
+    val unselectedFill: Color,
+    val unselectedInk: Color,
+)
+
+private val DefaultAliciaChipColors = AliciaChipColors(
+    selectedFill = SoftBlue,
+    selectedOutline = PrimaryBlueDeep.copy(alpha = .55f),
+    unselectedFill = Color(0xFFF4F6FA),
+    unselectedInk = Ink,
+)
+
 @Composable
 private fun AliciaChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    colors: AliciaChipColors = DefaultAliciaChipColors,
 ) {
     Surface(
         modifier = modifier
@@ -2233,10 +2342,10 @@ private fun AliciaChip(
             .noRippleClickable(onClick = onClick)
             .border(
                 width = 1.dp,
-                color = if (selected) PrimaryBlueDeep.copy(alpha = 0.55f) else Color.Transparent,
+                color = if (selected) colors.selectedOutline else Color.Transparent,
                 shape = RoundedCornerShape(14.dp),
             ),
-        color = if (selected) SoftBlue else Color(0xFFF4F6FA),
+        color = if (selected) colors.selectedFill else colors.unselectedFill,
         shape = RoundedCornerShape(14.dp),
     ) {
         Row(
@@ -2244,7 +2353,7 @@ private fun AliciaChip(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, color = if (selected) PrimaryBlueDeep else Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = if (selected) PrimaryBlueDeep else colors.unselectedInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -2263,7 +2372,7 @@ private fun SectionHeader(
     ) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
         if (actionAsset != null && actionDescription != null && onAction != null) {
-            HeaderIconButton(actionAsset, actionDescription, onAction)
+            HeaderIconButton(actionAsset, actionDescription, onAction, diameter = 33.dp)
         }
     }
 }
@@ -2318,7 +2427,7 @@ private fun NodeThumbnailFallback(node: StorageNode, iconScale: Float = 1f) {
         asset = nodeReferenceAsset(node),
         contentDescription = null,
         modifier = Modifier
-            .size(if (node.type == StorageNodeType.FOLDER) 30.dp else 36.dp)
+            .size(if (node.type == StorageNodeType.FOLDER) 40.dp else 36.dp)
             .scale(iconScale),
     )
 }
@@ -2372,15 +2481,20 @@ private fun SelectionIndicator(
 }
 
 @Composable
-private fun TransferScreen(
+internal fun TransferScreen(
     paddingValues: PaddingValues,
     tasks: List<TransferTask>,
     selectedTab: TransferPanelTab,
     onTab: (TransferPanelTab) -> Unit,
     onCancel: (Long) -> Unit,
-    onRetryTransfer: (Long) -> Unit,
+    onRetry: (Long) -> Unit,
+    onTogglePause: (Long) -> Unit,
 ) {
     var statusFilter by rememberSaveable(selectedTab) { mutableStateOf(TransferStatusFilter.ALL) }
+    var lastRetryId by rememberSaveable(selectedTab) { mutableStateOf<Long?>(null) }
+    val narrow = LocalConfiguration.current.screenWidthDp < 360
+    val pageInset = if (narrow) 12.dp else 19.dp
+    val rowInset = if (narrow) 12.dp else 14.dp
     val tabTasks = tasks.filter {
         when (selectedTab) {
             TransferPanelTab.DOWNLOADS -> it.kind == TransferKind.DOWNLOAD
@@ -2402,17 +2516,16 @@ private fun TransferScreen(
             .fillMaxSize()
             .padding(paddingValues)
             .background(ScreenBackground),
-        contentPadding = PaddingValues(start = 18.dp, top = 20.dp, end = 18.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = pageInset, top = 22.dp, end = pageInset, bottom = 126.dp),
     ) {
         item {
-            Text("传输列表", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+            Text("传输列表", modifier = Modifier.padding(bottom = 14.dp), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
         }
         item {
             TransferTabBar(selectedTab = selectedTab, onTab = onTab)
         }
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 15.dp)) {
                 item { TransferStatusButton("全部", statusFilter == TransferStatusFilter.ALL) { statusFilter = TransferStatusFilter.ALL } }
                 item { TransferStatusButton("已完成", statusFilter == TransferStatusFilter.FINISHED) { statusFilter = TransferStatusFilter.FINISHED } }
                 item { TransferStatusButton("进行中", statusFilter == TransferStatusFilter.RUNNING) { statusFilter = TransferStatusFilter.RUNNING } }
@@ -2421,18 +2534,37 @@ private fun TransferScreen(
         }
         if (visibleTasks.isEmpty()) {
             item {
-                TransferEmptyState(if (selectedTab == TransferPanelTab.DOWNLOADS) "暂无下载记录" else "暂无上传记录")
+                Spacer(Modifier.height(16.dp))
+                TransferEmptyState(
+                    when (statusFilter) {
+                        TransferStatusFilter.ALL -> if (selectedTab == TransferPanelTab.DOWNLOADS) "暂无下载任务" else "暂无上传任务"
+                        TransferStatusFilter.FINISHED -> "暂无已完成任务"
+                        TransferStatusFilter.RUNNING -> "暂无进行中的任务"
+                        TransferStatusFilter.FAILED -> if (tabTasks.any { task -> task.id == lastRetryId && task.isTransferActive() }) {
+                            "已开始重试，可在「进行中」查看"
+                        } else {
+                            "暂无失败任务"
+                        }
+                    },
+                )
             }
         } else {
             groupedTasks.forEach { (label, group) ->
                 item {
-                    Text(label, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(label, modifier = Modifier.padding(top = 14.dp, bottom = 11.dp), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
-                items(group, key = { it.id }) { task ->
+                itemsIndexed(group, key = { _, task -> task.id }) { index, task ->
                     TransferTaskCard(
                         task = task,
+                        first = index == 0,
+                        last = index == group.lastIndex,
+                        inset = rowInset,
                         onCancel = { onCancel(task.id) },
-                        onRetry = { onRetryTransfer(task.id) },
+                        onRetry = {
+                            lastRetryId = task.id
+                            onRetry(task.id)
+                        },
+                        onTogglePause = { onTogglePause(task.id) },
                     )
                 }
             }
@@ -2479,7 +2611,7 @@ internal fun UnderlineTabButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
     ) {
-        Text(label, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = if (selected) PrimaryBlueDeep else Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Spacer(Modifier.height(7.dp))
         Box(
             modifier = Modifier
@@ -2497,11 +2629,13 @@ private fun TransferStatusButton(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(9.dp)
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) SoftBlue else Color(0xFFF1F3F7))
+            .clip(shape)
+            .background(if (selected) AliciaDesign.OutlinedSelection else AliciaDesign.Neutral)
+            .then(if (selected) Modifier.border(1.dp, AliciaDesign.OutlinedSelectionLine, shape) else Modifier)
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center,
@@ -2517,21 +2651,14 @@ private fun TransferStatusButton(
 
 @Composable
 private fun TransferEmptyState(message: String) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 44.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .heightIn(min = 74.dp)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        ReferenceIcon(
-            ReferenceAsset.FolderSolidBlue,
-            contentDescription = null,
-            modifier = Modifier
-                .size(42.dp)
-                .scale(1.35f),
-        )
-        Text(message, color = Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(message, color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -2655,7 +2782,7 @@ private fun MeScreen(
 }
 
 @Composable
-private fun MeMainPage(
+internal fun MeMainPage(
     paddingValues: PaddingValues,
     user: User,
     avatarUrl: String?,
@@ -2666,12 +2793,13 @@ private fun MeMainPage(
     onOpenPage: (MePage) -> Unit,
     onLogout: () -> Unit,
 ) {
+    val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 16.dp
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues)
             .background(ScreenBackground),
-        contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = pageInset, top = 18.dp, end = pageInset, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
@@ -2693,18 +2821,22 @@ private fun MeMainPage(
         }
         item {
             MeMenuSection("账号设置") {
-                MeListRow(ReferenceAsset.ProfileSettings, Color(0xFFEAF2FF), "个人资料", "头像、昵称") { onOpenPage(MePage.PROFILE) }
-                MeListRow(ReferenceAsset.AccountSecurity, Color(0xFFF1EBFF), "账号安全", "修改登录密码") { onOpenPage(MePage.SECURITY) }
+                MeListRow(ReferenceAsset.ProfileSettings, SoftBlue, "个人资料", "头像、昵称") { onOpenPage(MePage.PROFILE) }
+                MeSectionDivider()
+                MeListRow(ReferenceAsset.AccountSecurity, SoftBlue, "账号安全", "修改登录密码") { onOpenPage(MePage.SECURITY) }
             }
         }
         item {
             MeMenuSection("空间与服务") {
                 if (user.isAdmin) {
                 MeListRow(ReferenceAsset.EnvironmentSettings, Color(0xFFE5F6FF), "正式服务", baseUrl) { onOpenPage(MePage.ENVIRONMENT) }
+                    MeSectionDivider()
                 }
-                MeListRow(ReferenceAsset.StorageDetails, Color(0xFFEAF2FF), "空间详情", userUsageLabel(user)) { onOpenPage(MePage.STORAGE) }
-                MeListRow(ReferenceAsset.VersionUpdate, Color(0xFFFFF0E7), "版本更新", "当前 ${BuildConfig.VERSION_NAME}") { onOpenPage(MePage.UPDATES) }
+                MeListRow(ReferenceAsset.StorageDetails, SoftBlue, "空间详情", userUsageLabel(user)) { onOpenPage(MePage.STORAGE) }
+                MeSectionDivider()
+                MeListRow(ReferenceAsset.VersionUpdate, SoftBlue, "版本更新", "当前 ${BuildConfig.VERSION_NAME}") { onOpenPage(MePage.UPDATES) }
                 if (user.isAdmin) {
+                    MeSectionDivider()
                     MeListRow(ReferenceAsset.AccountManage, Color(0xFFE9F8F2), "账号管理", "用户、额度和密码") { onOpenPage(MePage.ADMIN) }
                 }
             }
@@ -2755,29 +2887,48 @@ private fun MeAccountCard(
         color = Color.White,
         shape = RoundedCornerShape(26.dp),
     ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val total = user.storageQuotaBytes?.takeIf { it > 0 }
+        Column(
+            modifier = Modifier.heightIn(min = if (total == null) 0.dp else 198.dp).padding(18.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Avatar(url = avatarUrl, fallback = user.nickname, size = 64.dp, onClick = onAvatar)
+                Avatar(url = avatarUrl, fallback = user.nickname, size = 60.dp, onClick = onAvatar)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(user.nickname, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(userAccountLabel(user), color = Muted, fontSize = 13.sp)
                 }
-                Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFF6F8FC)) {
+                Surface(shape = RoundedCornerShape(999.dp), color = SoftBlue) {
                     Text(
                         if (updatingAvatar) "上传中" else if (user.isAdmin) "管理员" else "个人空间",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        color = Ink,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = Color(0xFF315686),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                     )
                 }
             }
+            Spacer(Modifier.height(15.dp))
+            HorizontalDivider(color = SoftLine)
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("已用空间", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Text(userUsageLabel(user), color = PrimaryBlueDeep, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
-            MeStorageProgress(formatPercent(user.usedBytes, user.storageQuotaBytes) / 100f)
+            Spacer(Modifier.height(9.dp))
+            MeStorageProgress(total?.let { user.usedBytes.toDouble().div(it).toFloat() } ?: 0f)
+            if (total != null) {
+                Spacer(Modifier.height(10.dp))
+                val remaining = (user.remainingBytes ?: (total - user.usedBytes)).coerceAtLeast(0)
+                Text(
+                    "可用 ${formatBytes(remaining)}",
+                    modifier = Modifier.align(Alignment.End),
+                    color = Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -2827,6 +2978,11 @@ private fun MeMenuSection(
 }
 
 @Composable
+private fun MeSectionDivider() {
+    HorizontalDivider(Modifier.padding(start = 68.dp, end = 14.dp), color = SoftLine)
+}
+
+@Composable
 private fun MeListRow(
     asset: ReferenceAsset,
     iconBackground: Color,
@@ -2839,7 +2995,7 @@ private fun MeListRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -2876,15 +3032,17 @@ private fun MePageScaffold(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
+    cardBackground: Brush? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val inset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 18.dp
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues)
             .background(ScreenBackground),
-        contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = inset, top = 18.dp, end = inset, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2896,13 +3054,17 @@ private fun MePageScaffold(
             }
         }
         item {
-            val shape = RoundedCornerShape(24.dp)
+            val shape = RoundedCornerShape(23.dp)
+            val surface = if (cardBackground == null) {
+                Modifier.addCardChrome(shape).background(PanelWhite, shape)
+            } else {
+                Modifier.background(cardBackground, shape)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .addCardChrome(shape)
                     .clip(shape)
-                    .background(Color.White)
+                    .then(surface)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
@@ -2912,7 +3074,7 @@ private fun MePageScaffold(
 }
 
 @Composable
-private fun MeProfilePage(
+internal fun MeProfilePage(
     paddingValues: PaddingValues,
     nickname: String,
     updating: Boolean,
@@ -2924,8 +3086,13 @@ private fun MeProfilePage(
     onSave: () -> Unit,
 ) {
     MePageScaffold(paddingValues, "个人资料", "头像和昵称", onBack) {
-        Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Avatar(url = avatarUrl, fallback = user.nickname, size = 88.dp, onClick = onAvatar)
+        Box(
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .size(90.dp)
+                .background(Color(0xFFE1EFFF), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Avatar(url = avatarUrl, fallback = user.nickname, size = 86.dp, onClick = onAvatar)
         }
         AddActionButton(
             label = if (updating) "头像上传中" else "更换头像",
@@ -2933,11 +3100,13 @@ private fun MeProfilePage(
             modifier = Modifier.fillMaxWidth(),
             primary = false,
             enabled = !updating,
+            style = DetailControlStyle,
         )
         AddTextField(
             value = nickname,
             onValueChange = onNicknameChange,
             label = "昵称",
+            style = DetailControlStyle,
             placeholder = "请输入昵称",
             modifier = Modifier.fillMaxWidth(),
             enabled = !updating,
@@ -2950,12 +3119,13 @@ private fun MeProfilePage(
             modifier = Modifier.fillMaxWidth(),
             primary = true,
             enabled = !updating && nickname.isNotBlank(),
+            style = DetailControlStyle,
         )
     }
 }
 
 @Composable
-private fun MeSecurityPage(
+internal fun MeSecurityPage(
     paddingValues: PaddingValues,
     oldPassword: String,
     newPassword: String,
@@ -2970,6 +3140,7 @@ private fun MeSecurityPage(
             value = oldPassword,
             onValueChange = onOldPasswordChange,
             label = "当前密码",
+            style = DetailControlStyle,
             placeholder = "请输入当前密码",
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -2983,6 +3154,7 @@ private fun MeSecurityPage(
             value = newPassword,
             onValueChange = onNewPasswordChange,
             label = "新密码",
+            style = DetailControlStyle,
             placeholder = "请输入新密码",
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -2999,6 +3171,7 @@ private fun MeSecurityPage(
             modifier = Modifier.fillMaxWidth(),
             primary = true,
             enabled = !changing && oldPassword.isNotBlank() && newPassword.isNotBlank(),
+            style = DetailControlStyle,
         )
     }
 }
@@ -3025,29 +3198,60 @@ private fun MeEnvironmentPage(
 }
 
 @Composable
-private fun MeStoragePage(
+internal fun MeStoragePage(
     paddingValues: PaddingValues,
     user: User,
     onBack: () -> Unit,
 ) {
-    val percent = formatPercent(user.usedBytes, user.storageQuotaBytes)
-    MePageScaffold(paddingValues, "空间详情", "容量使用情况", onBack) {
-        Text(userUsageLabel(user), color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        LinearProgressIndicator(
-            progress = { percent / 100f },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
-            color = PrimaryBlueDeep,
-            trackColor = Color(0xFFE8EDF7),
+    val quota = user.storageQuotaBytes
+    val percent = formatPercent(user.usedBytes, quota)
+    val progress = quota?.takeIf { it > 0L }?.let {
+        (user.usedBytes.toDouble() / it).coerceIn(0.0, 1.0).toFloat()
+    } ?: 0f
+    MePageScaffold(
+        paddingValues,
+        "空间详情",
+        "容量使用情况",
+        onBack,
+        cardBackground = Brush.horizontalGradient(
+            0f to AliciaDesign.CapacityStart,
+            .52f to AliciaDesign.CapacityMiddle,
+            1f to AliciaDesign.CapacityEnd,
+        ),
+    ) {
+        Text(userUsageLabel(user), color = Color.White, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+        TransferProgressBar(
+            progress = progress,
+            modifier = Modifier.fillMaxWidth()
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) },
+            color = AliciaDesign.CapacityFill,
+            track = Color(0xFF7585E1),
+            height = 8.dp,
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("已用 ${formatBytes(user.usedBytes)}", color = Muted)
-            Text(user.storageQuotaBytes?.let { "$percent% / ${formatBytes(it)}" } ?: "无限制", color = Ink, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "已用 ${formatBytes(user.usedBytes)}",
+                modifier = Modifier.weight(1f),
+                color = Color(0xFFF1F6FF),
+                fontSize = 14.sp,
+            )
+            Text(
+                quota?.let { "$percent% / ${formatBytes(it)}" } ?: "无限制",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }
 
 @Composable
-private fun MeUpdatePage(
+internal fun MeUpdatePage(
     paddingValues: PaddingValues,
     state: VersionUpdateUiState,
     onBack: () -> Unit,
@@ -3055,9 +3259,15 @@ private fun MeUpdatePage(
     onOpenUpdate: () -> Unit,
 ) {
     MePageScaffold(paddingValues, "版本更新", "检查应用版本", onBack) {
-        Text("当前版本", color = Muted, fontSize = 13.sp)
-        Text(state.currentVersionName, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        Text("版本更新内容", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Column {
+            Text("当前版本", color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(state.currentVersionName, color = Ink, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = SoftLine)
+            Spacer(Modifier.height(7.dp))
+            Text("版本更新内容", color = Ink, fontSize = 14.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+        }
         Text(
             text = when {
                 state.checking && state.releaseNotes.isBlank() -> "正在获取版本更新内容..."
@@ -3065,7 +3275,7 @@ private fun MeUpdatePage(
                 else -> state.releaseNotes
             },
             color = Muted,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             lineHeight = 20.sp,
         )
         if (state.downloading) {
@@ -3082,6 +3292,7 @@ private fun MeUpdatePage(
             modifier = Modifier.fillMaxWidth(),
             primary = true,
             enabled = !state.checking && !state.downloading,
+            style = DetailControlStyle,
         )
     }
 }
@@ -3249,7 +3460,7 @@ private fun TeamScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UploadSheet(
+internal fun UploadSheet(
     onDismiss: () -> Unit,
     onUploadSystem: (SystemUploadCategory) -> Unit,
     onUploadFolder: () -> Unit,
@@ -3257,7 +3468,9 @@ private fun UploadSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = ScreenBackground,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = null,
     ) {
@@ -3265,8 +3478,8 @@ private fun UploadSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -3304,6 +3517,7 @@ private fun UploadSheet(
                     label = "新建云盘文件夹",
                     asset = ReferenceAsset.NewFolderBlue,
                     modifier = Modifier.fillMaxWidth(),
+                    highlighted = true,
                     onClick = onCreateFolder,
                 )
             }
@@ -3316,31 +3530,33 @@ private fun UploadChoiceTile(
     label: String,
     asset: ReferenceAsset,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
         modifier = modifier
-            .height(118.dp)
+            .height(117.dp)
             .clip(RoundedCornerShape(18.dp))
             .noRippleClickable(onClick = onClick)
-            .border(1.dp, SoftLine, RoundedCornerShape(18.dp)),
-        color = Color.White,
+            .border(1.dp, if (highlighted) Color(0xFFDCE8FA) else SoftLine, RoundedCornerShape(18.dp)),
+        color = if (highlighted) Color(0xFFF9FBFF) else PanelWhite,
         shape = RoundedCornerShape(18.dp),
     ) {
         Column(
-            modifier = Modifier.padding(7.dp),
+            modifier = Modifier.padding(top = 21.dp, start = 3.dp, end = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            ReferenceIcon(
-                asset = asset,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(50.dp)
-                    .scale(1.5f),
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                val size = when (asset) {
+                    ReferenceAsset.FolderSolidBlue -> 54.dp
+                    ReferenceAsset.NewFolderBlue -> 52.dp
+                    ReferenceAsset.UploadFileBlue -> 45.dp
+                    else -> 48.dp
+                }
+                ReferenceIcon(asset, contentDescription = null, modifier = Modifier.requiredSize(size))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(label, color = if (highlighted) PrimaryBlueDeep else Ink, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
     }
 }
@@ -3459,58 +3675,96 @@ private fun NodeActionSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoveTargetSheet(
+internal fun MoveTargetSheet(
     explorer: ExplorerUiState,
     selectedTargetId: Long?,
     onSelect: (Long?) -> Unit,
     onDismiss: () -> Unit,
     onMove: () -> Unit,
 ) {
+    val inset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 18.dp
+    val rowShape = RoundedCornerShape(15.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = ScreenBackground,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
+        scrimColor = Color(0x590F172A),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.86f)
+                .fillMaxHeight(0.866f)
                 .navigationBarsPadding()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = inset, end = inset, top = 22.dp, bottom = 22.dp),
         ) {
-            Text("选择移动位置", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Spacer(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .size(width = 32.dp, height = 4.dp)
+                    .background(Color(0xFFA9B5C9), CircleShape),
+            )
+            Spacer(Modifier.height(42.dp))
+            Text("选择移动位置", fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Spacer(Modifier.height(12.dp))
             AliciaChip(
                 label = "根目录",
                 selected = selectedTargetId == null,
                 onClick = { onSelect(null) },
+                colors = OutlinedAliciaChipColors,
             )
-            if (explorer.moveTargetLoading) {
-                LoadingCard("正在加载文件夹")
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(explorer.moveTargetFolders, key = { it.id }) { folder ->
-                        Card(
-                            onClick = { onSelect(folder.id) },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (selectedTargetId == folder.id) Color(0xFFEFF6FF) else Color(0xFFF8FAFE),
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SoftLine.copy(alpha = 0.76f)),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ReferenceIcon(ReferenceAsset.FolderSolidBlue, null, Modifier.size(24.dp))
-                                Text(folder.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (selectedTargetId == folder.id) SelectionIndicator(selected = true)
+            Spacer(Modifier.height(13.dp))
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (explorer.moveTargetLoading) {
+                    LoadingCard("正在加载文件夹")
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp),
+                    ) {
+                        items(explorer.moveTargetFolders, key = { it.id }) { folder ->
+                            val selected = selectedTargetId == folder.id
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .noRippleClickable { onSelect(folder.id) },
+                                color = if (selected) AliciaDesign.OutlinedSelection else PanelWhite,
+                                shape = rowShape,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (selected) AliciaDesign.OutlinedSelectionLine else SoftLine,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.heightIn(min = 46.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ReferenceIcon(ReferenceAsset.FolderSolidBlue, null, Modifier.size(24.dp))
+                                    Text(
+                                        folder.name,
+                                        modifier = Modifier.weight(1f),
+                                        color = Ink,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (selected) SelectionIndicator(selected = true)
+                                }
                             }
                         }
                     }
                 }
             }
-            Button(onClick = onMove, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
-                Text("移动到这里")
-            }
+            AddActionButton(
+                label = "移动到这里",
+                onClick = onMove,
+                primary = true,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                style = DetailControlStyle,
+            )
         }
     }
 }
@@ -3733,95 +3987,143 @@ private fun AdminFormDialog(
 @Composable
 private fun TransferTaskCard(
     task: TransferTask,
+    first: Boolean,
+    last: Boolean,
+    inset: Dp,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    onTogglePause: () -> Unit,
 ) {
-    val statusColor = transferStatusColor(task.status)
-    Column(
+    val failed = task.status == TransferStatus.FAILED
+    val active = task.status == TransferStatus.RUNNING
+    val shape = groupedCardShape(first, last)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .clip(shape)
+            .background(PanelWhite)
+            .groupedCardOutline(first, last)
+            .padding(horizontal = inset),
     ) {
+        if (!first) {
+            Spacer(
+                Modifier.fillMaxWidth().padding(start = 57.dp, end = 36.dp)
+                    .height(1.dp).background(SoftLine),
+            )
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 69.dp).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TransferTaskThumbnail(task)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     task.title,
                     color = Ink,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        transferBytesLabel(task),
-                        modifier = Modifier.weight(1f),
-                        color = Muted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        if (task.cancelPending) "等待取消" else transferStatusLabel(task.status),
-                        color = statusColor,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                    )
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TransferProgressBar(
-                        progress = transferProgressFraction(task),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if ((task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) && task.status == TransferStatus.FAILED) {
-                        val label = when {
-                            task.cancelPending -> "重试取消"
-                            task.kind == TransferKind.UPLOAD -> "继续上传"
-                            else -> "重新下载"
+                    if (failed) {
+                        Text("失败", color = Danger, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        Text(
+                            task.errorMessage?.takeIf { it.isNotBlank() }?.let { "· $it" } ?: "",
+                            modifier = Modifier.weight(1f), color = Muted, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) {
+                            TransferRowAction(if (task.cancelPending) "重试取消" else "重试", ReferenceAsset.RetryBlue, onRetry)
                         }
-                        TransferRetryButton(label = label, onClick = onRetry)
+                    } else if (active) {
+                        val detail = when {
+                            task.cancelPending -> "等待取消"
+                            task.paused -> "已暂停"
+                            task.bytesPerSecond != null -> "${formatBytes(task.bytesPerSecond).replace(".0 ", " ")}/s"
+                            else -> "进行中"
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                append(transferBytesLabel(task, compact = true))
+                                append(" · ")
+                                withStyle(SpanStyle(
+                                    color = if (task.paused) Muted else Ink,
+                                    fontWeight = if (task.paused) FontWeight.Normal else FontWeight.SemiBold,
+                                )) { append(detail) }
+                            },
+                            modifier = Modifier.weight(1f),
+                            color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!task.cancelPending) TransferRowAction(
+                            label = if (task.paused) "继续" else "暂停",
+                            asset = if (task.paused) ReferenceAsset.PlayBlack else ReferenceAsset.PauseBlack,
+                            onClick = onTogglePause,
+                        )
+                    } else {
+                        Text(
+                            transferBytesLabel(task), modifier = Modifier.weight(1f),
+                            color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(transferStatusLabel(task.status), color = Muted, fontSize = 11.sp)
                     }
                 }
+                TransferProgressBar(
+                    progress = transferProgressFraction(task),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (failed || task.paused || task.status == TransferStatus.CANCELED) AliciaDesign.InactiveProgress else PrimaryBlueDeep,
+                )
             }
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(24.dp)
                     .noRippleClickable(enabled = !task.cancelPending && (task.isTransferActive() || task.canRetryUpload), onClick = onCancel),
                 contentAlignment = Alignment.Center,
             ) {
                 ReferenceIcon(
                     ReferenceAsset.MoreBlack,
                     contentDescription = if (task.isTransferActive() || task.canRetryUpload) "取消任务" else "任务操作",
-                    modifier = Modifier
-                        .size(23.dp)
-                        .scale(1.35f),
+                    modifier = Modifier.size(19.dp),
                     opacity = if (task.isTransferActive() || task.canRetryUpload) 1f else 0.62f,
                 )
             }
         }
-        task.errorMessage?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                it,
-                modifier = Modifier.padding(start = 59.dp, end = 34.dp),
-                color = Danger,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    }
+}
+
+private val GroupedCardCorner = 18.dp
+
+internal fun groupedCardShape(first: Boolean, last: Boolean) = RoundedCornerShape(
+    topStart = if (first) GroupedCardCorner else 0.dp,
+    topEnd = if (first) GroupedCardCorner else 0.dp,
+    bottomStart = if (last) GroupedCardCorner else 0.dp,
+    bottomEnd = if (last) GroupedCardCorner else 0.dp,
+)
+
+internal fun Modifier.groupedCardOutline(first: Boolean, last: Boolean): Modifier = drawWithContent {
+    drawContent()
+    val strokeWidth = 1.dp.toPx()
+    val inset = strokeWidth / 2
+    val radius = GroupedCardCorner.toPx()
+    // Extend the outline past shared row boundaries so only the outer card edges are drawn.
+    val top = if (first) inset else -radius
+    val bottom = if (last) size.height - inset else size.height + radius
+    clipRect {
+        drawRoundRect(
+            color = SoftLine,
+            topLeft = Offset(inset, top),
+            size = Size(size.width - strokeWidth, bottom - top),
+            cornerRadius = CornerRadius(radius - inset),
+            style = Stroke(strokeWidth),
+        )
     }
 }
 
@@ -3832,7 +4134,7 @@ private fun TransferTaskThumbnail(task: TransferTask) {
         extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
     }
     Box(
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.size(45.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (previewUri != null) {
@@ -3857,22 +4159,23 @@ private fun TransferTaskFallback(task: TransferTask) {
     ReferenceIcon(
         asset = transferTaskReferenceAsset(task),
         contentDescription = null,
-        modifier = Modifier
-            .size(42.dp)
-            .scale(1.42f),
+        modifier = Modifier.size(34.dp),
     )
 }
 
 @Composable
-private fun TransferProgressBar(
+internal fun TransferProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
+    color: Color = PrimaryBlueDeep,
+    track: Color = AliciaDesign.Neutral,
+    height: Dp = 4.dp,
 ) {
     Box(
         modifier = modifier
-            .height(3.dp)
+            .height(height)
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xFFE1E5EC)),
+            .background(track),
     ) {
         if (progress > 0f) {
             Box(
@@ -3880,24 +4183,21 @@ private fun TransferProgressBar(
                     .fillMaxWidth(progress.coerceIn(0f, 1f))
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(999.dp))
-                    .background(PrimaryBlueDeep),
+                    .background(color),
             )
         }
     }
 }
 
 @Composable
-private fun TransferRetryButton(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .height(26.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(SoftBlue)
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
-        contentAlignment = Alignment.Center,
+private fun TransferRowAction(label: String, asset: ReferenceAsset, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.noRippleClickable(onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = PrimaryBlueDeep, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        ReferenceIcon(asset, contentDescription = null, modifier = Modifier.size(13.dp), tint = PrimaryBlueDeep)
+        Text(label, color = PrimaryBlueDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -4885,12 +5185,6 @@ private fun transferStatusLabel(status: TransferStatus): String =
         TransferStatus.CANCELED -> "已取消"
     }
 
-private fun transferStatusColor(status: TransferStatus): Color =
-    when (status) {
-        TransferStatus.FAILED -> Danger
-        else -> Muted
-    }
-
 private fun transferTaskReferenceAsset(task: TransferTask): ReferenceAsset {
     val extension = task.title.substringAfterLast('.', "").lowercase()
     return when {
@@ -4899,13 +5193,11 @@ private fun transferTaskReferenceAsset(task: TransferTask): ReferenceAsset {
         extension in setOf("mp4", "mov", "mkv", "avi", "webm", "m4v") -> ReferenceAsset.VideoColor
         extension in setOf("mp3", "wav", "flac", "aac", "m4a", "ogg") -> ReferenceAsset.AudioColor
         extension in setOf("zip", "rar", "7z", "tar", "gz") -> ReferenceAsset.ArchiveColor
-        extension == "pdf" -> ReferenceAsset.PdfRed
-        extension in setOf("doc", "docx") -> ReferenceAsset.DocBlue
         else -> ReferenceAsset.DocumentColor
     }
 }
 
-private fun transferProgressFraction(task: TransferTask): Float {
+internal fun transferProgressFraction(task: TransferTask): Float {
     if (task.status == TransferStatus.COMPLETED) return 1f
     task.progressPercent?.let { return (it / 100f).coerceIn(0f, 1f) }
     val total = task.totalBytes ?: return 0f
@@ -4922,14 +5214,22 @@ private fun transferDayLabel(task: TransferTask): String {
     }
 }
 
-private fun transferBytesLabel(task: TransferTask): String {
+private fun transferBytesLabel(task: TransferTask, compact: Boolean = false): String {
     val totalBytes = task.totalBytes?.takeIf { it > 0L }
     val transferredBytes = when {
         task.status == TransferStatus.COMPLETED && totalBytes != null -> totalBytes
         else -> task.transferredBytes.coerceAtLeast(0L)
     }
     return when {
-        totalBytes != null -> "${formatBytes(transferredBytes)} / ${formatBytes(totalBytes)}"
+        totalBytes != null -> {
+            val transferred = formatBytes(transferredBytes)
+            val total = formatBytes(totalBytes)
+            if (compact && transferred.substringAfterLast(' ') == total.substringAfterLast(' ')) {
+                "${transferred.substringBeforeLast(' ')}/$total"
+            } else {
+                "$transferred / $total"
+            }
+        }
         task.progressPercent != null -> "${task.progressPercent}%"
         transferredBytes > 0L -> formatBytes(transferredBytes)
         else -> "等待传输"

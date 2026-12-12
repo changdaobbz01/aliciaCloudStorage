@@ -4,6 +4,7 @@ import com.alicia.cloudstorage.phone.data.RagActionDraft
 import com.alicia.cloudstorage.phone.data.RagActionPlan
 import com.alicia.cloudstorage.phone.data.RagActionPlanBinding
 import com.alicia.cloudstorage.phone.data.RagActionPlanMessage
+import com.alicia.cloudstorage.phone.data.RagActionPlanStep
 import com.alicia.cloudstorage.phone.data.RagAssistantPlanResponse
 import com.alicia.cloudstorage.phone.data.RagAssistantInteraction
 import com.alicia.cloudstorage.phone.data.RagBackendActionDraft
@@ -39,6 +40,22 @@ class RagReviewPresenterTest {
         )
 
         assertNull(review)
+    }
+
+    @Test
+    fun `review shows the literal name from the pending plan step`() {
+        val cases = listOf(
+            Triple("rename", "node.rename", "name") to ("索引  定稿（封存）.pdf" to "新名称"),
+            Triple("folder.create", "folder.create", "folderName") to ("“温湿”  记录周报" to "文件夹名称"),
+        )
+        for ((action, expectation) in cases) {
+            val (planAction, stepAction, parameter) = action
+            val (name, label) = expectation
+            val step = RagActionPlanStep("step-1", stepAction, "pending", mapOf(parameter to name), emptyList(), emptyList(), null)
+            val actionPlan = plan(status = "review_required", actionType = planAction).copy(steps = listOf(step))
+            val review = presenter.present(response(actionPlan = actionPlan))
+            assertTrue(review?.lines.orEmpty().take(6).contains("$label：$name"))
+        }
     }
 
     @Test

@@ -32,16 +32,32 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alicia.cloudstorage.phone.R
 
-private val AddControlInk = Color(0xFF111827)
-private val AddControlMuted = Color(0xFF8993A6)
-private val AddControlLine = Color(0xFFE4E8F1)
-private val AddControlBlue = Color(0xFF0B6BFF)
-private val AddControlSoftBlue = Color(0xFFEAF2FF)
-private val AddControlDisabled = Color(0xFFF0F2F7)
+internal data class AddControlStyle(
+    val ink: Color,
+    val hint: Color,
+    val outline: Color,
+    val action: Color,
+    val secondary: Color,
+    val disabledSurface: Color,
+    val disabledInk: Color = hint,
+    val outlineWidth: Dp = 1.5.dp,
+    val fieldHeight: Dp = 54.dp,
+    val secondaryInk: Color = ink,
+)
+
+private val DefaultAddControlStyle = AddControlStyle(
+    ink = Color(0xFF111827),
+    hint = Color(0xFF8993A6),
+    outline = Color(0xFFE4E8F1),
+    action = Color(0xFF0B6BFF),
+    secondary = Color(0xFFEAF2FF),
+    disabledSurface = Color(0xFFF0F2F7),
+)
 
 @Composable
 internal fun AddTextField(
@@ -54,20 +70,21 @@ internal fun AddTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    style: AddControlStyle = DefaultAddControlStyle,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val borderColor = when {
-        !enabled -> AddControlLine.copy(alpha = 0.7f)
-        focused -> AddControlBlue
-        else -> AddControlLine
+        !enabled -> style.outline.copy(alpha = 0.7f)
+        focused -> style.action
+        else -> style.outline
     }
 
     Column(modifier = modifier) {
         Text(
             text = label,
-            color = AddControlInk,
+            color = style.ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -79,12 +96,12 @@ internal fun AddTextField(
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(
-                color = AddControlInk,
+                color = style.ink,
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            cursorBrush = SolidColor(AddControlBlue),
+            cursorBrush = SolidColor(style.action),
             visualTransformation = visualTransformation,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
@@ -96,6 +113,7 @@ internal fun AddTextField(
                     enabled = enabled,
                     borderColor = borderColor,
                     trailingContent = trailingContent,
+                    style = style,
                     innerTextField = innerTextField,
                 )
             },
@@ -114,18 +132,19 @@ internal fun AddTextFieldValue(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
+    val style = DefaultAddControlStyle
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val borderColor = when {
-        !enabled -> AddControlLine.copy(alpha = 0.7f)
-        focused -> AddControlBlue
-        else -> AddControlLine
+        !enabled -> style.outline.copy(alpha = 0.7f)
+        focused -> style.action
+        else -> style.outline
     }
 
     Column(modifier = modifier) {
         Text(
             text = label,
-            color = AddControlInk,
+            color = style.ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -137,12 +156,12 @@ internal fun AddTextFieldValue(
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(
-                color = AddControlInk,
+                color = style.ink,
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
             ),
-            cursorBrush = SolidColor(AddControlBlue),
+            cursorBrush = SolidColor(style.action),
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             interactionSource = interactionSource,
@@ -153,6 +172,7 @@ internal fun AddTextFieldValue(
                     enabled = enabled,
                     borderColor = borderColor,
                     trailingContent = null,
+                    style = style,
                     innerTextField = innerTextField,
                 )
             },
@@ -167,15 +187,16 @@ private fun AddTextFieldDecoration(
     enabled: Boolean,
     borderColor: Color,
     trailingContent: (@Composable () -> Unit)?,
+    style: AddControlStyle,
     innerTextField: @Composable () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(style.fieldHeight)
             .clip(RoundedCornerShape(15.dp))
-            .background(if (enabled) Color.White else AddControlDisabled)
-            .border(1.5.dp, borderColor, RoundedCornerShape(15.dp)),
+            .background(if (enabled) Color.White else style.disabledSurface)
+            .border(style.outlineWidth, borderColor, RoundedCornerShape(15.dp)),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -187,7 +208,7 @@ private fun AddTextFieldDecoration(
             if (empty) {
                 Text(
                     text = placeholder,
-                    color = AddControlMuted,
+                    color = style.hint,
                     fontSize = 15.sp,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
@@ -219,16 +240,17 @@ internal fun AddActionButton(
     modifier: Modifier = Modifier,
     primary: Boolean,
     enabled: Boolean = true,
+    style: AddControlStyle = DefaultAddControlStyle,
 ) {
     val backgroundColor = when {
-        !enabled -> AddControlDisabled
-        primary -> AddControlBlue
-        else -> AddControlSoftBlue
+        !enabled -> style.disabledSurface
+        primary -> style.action
+        else -> style.secondary
     }
     val contentColor = when {
-        !enabled -> AddControlMuted
+        !enabled -> style.disabledInk
         primary -> Color.White
-        else -> AddControlInk
+        else -> style.secondaryInk
     }
 
     Box(

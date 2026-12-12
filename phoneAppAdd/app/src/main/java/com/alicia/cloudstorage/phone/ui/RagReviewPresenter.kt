@@ -197,6 +197,14 @@ private fun RagAssistantPlanResponse.reviewLines(
         ?.let { lines += it }
         ?: plan.status.toPlanStatusLine(actionType)?.let { lines += it }
 
+    plan.steps.orEmpty().firstNotNullOfOrNull { step ->
+        when (step.action) {
+            "node.rename" -> (step.params?.get("name") as? String)?.takeIf { it.isNotBlank() }?.let { "新名称：$it" }
+            "folder.create" -> (step.params?.get("folderName") as? String)?.takeIf { it.isNotBlank() }?.let { "文件夹名称：$it" }
+            else -> null
+        }
+    }?.let { lines += it }
+
     lines += plan.collectionReviewLines()
 
     candidateBinding?.query
