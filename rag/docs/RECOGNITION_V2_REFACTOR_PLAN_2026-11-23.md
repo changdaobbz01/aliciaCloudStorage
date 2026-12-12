@@ -1,10 +1,11 @@
 # RAG Recognition V2 对话识别改造计划
 
-日期：2026-11-23
-当前生产 RAG 识别服务运行[发布日志](./PRODUCTION_RENAME_SOURCE_BINDING_LOG_2026-11-29.md)中的待选改名保护版本，JAR SHA-256 以 `96b3a81d` 开头。
-采用 `LEGACY` 检索和生产 Redis 会话，任务登记关闭。T0 至 T5 已通过本地验收，
-T6 独立合成对照及 T7 生产只读验证已通过。T8 切换与上线后主动复核已完成，保留 `0c4f777` 回滚镜像。
-BM25 和真实流量观察暂缓。
+计划制定于 2026-11-23。生产基线更新于 2026-12-12。
+
+生产 RAG 识别服务运行 `1c36555`，回滚版本为 `315c4cf`。线上使用 `LEGACY` 检索和生产 Redis 会话，任务登记关闭。BM25 和真实流量观察暂缓。
+
+T0 至 T5 已通过本地验收，T6 已完成独立合成对照，T7 已通过生产只读验证。T8 已完成生产切换和主动复核。生产专用账号 5/5 轮、同镜像隔离样本 15/15 轮通过，文件 ID 和 Redis 状态均已逐轮核对。[12 月 12 日上线验收与主动复核](./READ_ONLY_SEARCH_SCOPE_PRODUCTION_2026-12-12.md)
+
 范围：只改造 `rag` 的会话理解与识别链路；`ragExecution`、CloudStorageApi 和生产执行权限保持不变。
 
 ## 1. 目标与边界
@@ -186,7 +187,17 @@ development 或 holdout。
 | T5 | 本地验收通过 | 统一 AI 编排器 | 候选绑定前完成单一语义裁决，开发集 516/516，精确契约 87/87 |
 | T6 | 本轮独立合成准入通过 | 独立盲测和故障评测 | 独立查询挑战 4/12 → 12/12，后续发布样本通过安全门槛 |
 | T7 | 生产主机只读验证通过 | Legacy/V2 生产 Shadow | 同组生产合成对话从 4/7 提升至 7/7，测试账号的文件和任务记录一致 |
-| T8 | 本轮生产切换及主动复核通过，保留回滚镜像 | 切换、回滚与清理 | 生产运行待选改名保护版本，回滚至 `0c4f777` 的预检通过 |
+| T8 | 2026-12-12 生产切换及主动复核通过 | 切换、回滚与清理 | 线上 `1c36555`，回滚至 `315c4cf` 的预检通过。复核期间新增任务、执行尝试和回执均为 0。[验收记录](./READ_ONLY_SEARCH_SCOPE_PRODUCTION_2026-12-12.md) |
+
+### 7.1 现网回归基线的 87 项契约
+
+`315c4cf` 与 `1c36555` 的契约输出逐轮一致（87/87）。按冻结时的预期分别判定，两版均通过 84/87。其余 3 轮的字段差异如下。[契约对照与 Redis 兼容验收](./READ_ONLY_SEARCH_SCOPE_AND_CONTEXT_REPAIR_PLAN_2026-12-08.md)
+
+| 冻结用例与轮次 | 字段 | 冻结预期 | 两版实际行为 |
+| --- | --- | --- | --- |
+| `folder.create_missing_name#1` | `actionDraft.type` | `folder.create` | `none`。缺少目录名称，询问名称。 |
+| `conversation.folder_create_slot_fill#1` | `actionDraft.type` | `folder.create` | `none`。首轮等待用户补充目录名称。 |
+| `search.deictic_current_folder_context#1` | `nextAction` | `wait_for_backend_binding` | `show_search_results`。在当前目录完成查询并展示结果。 |
 
 ## 8. T0 完成条件
 
