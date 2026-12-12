@@ -12,10 +12,13 @@ import com.alicia.cloudstorage.phone.data.AliciaRepository
 import com.alicia.cloudstorage.phone.data.StorageNode
 import com.alicia.cloudstorage.phone.data.StorageNodeFilter
 import com.alicia.cloudstorage.phone.data.StorageNodeType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
@@ -42,6 +45,7 @@ data class FileDetailUiState(
     val kind: PreviewKind? = null,
     val textContent: String = "",
     val previewUrl: String? = null,
+    val pdfFilePath: String? = null,
     val error: String? = null,
     val activeOperation: FileDetailOperation? = null,
     val downloadPercent: Int? = null,
@@ -81,6 +85,7 @@ class FileDetailViewModel(
         ),
     )
     val uiState = _uiState.asStateFlow()
+    private var previewJob: Job? = null
     private var previewGeneration = 0L
     private var galleryGeneration = 0L
 
@@ -93,8 +98,9 @@ class FileDetailViewModel(
         loadPreview()
     }
 
-    fun openGalleryIndex(index: Int) {
+    fun openGalleryNode(nodeId: Long) {
         val state = _uiState.value
+        val index = state.galleryNodes.indexOfFirst { it.id == nodeId }
         if (
             state.activeOperation != null ||
             state.renameDialogOpen ||
@@ -372,6 +378,8 @@ class FileDetailViewModel(
     private fun loadPreview() {
         val node = _uiState.value.currentNode
         val generation = ++previewGeneration
+        previewJob?.cancel()
+        _uiState.value.pdfFilePath?.let { File(it).delete() }
         val previewKind = resolveDetailPreviewKind(node)
 
         if (previewKind == null) {
@@ -382,6 +390,7 @@ class FileDetailViewModel(
                         kind = null,
                         textContent = "",
                         previewUrl = null,
+                        pdfFilePath = null,
                         error = null,
                     )
                 } else {
@@ -398,24 +407,8 @@ class FileDetailViewModel(
                         kind = previewKind,
                         textContent = "",
                         previewUrl = null,
+                        pdfFilePath = null,
                         error = "文本文件超过 2 MB，请下载后查看完整内容。",
-                    )
-                } else {
-                    it
-                }
-            }
-            return
-        }
-
-        if (previewKind == PreviewKind.PDF) {
-            _uiState.update {
-                if (it.currentNode.id == node.id) {
-                    it.copy(
-                        loading = false,
-                        kind = previewKind,
-                        textContent = "",
-                        previewUrl = null,
-                        error = null,
                     )
                 } else {
                     it
@@ -430,19 +423,20 @@ class FileDetailViewModel(
                 kind = previewKind,
                 textContent = "",
                 previewUrl = null,
+                pdfFilePath = null,
                 error = null,
             )
         }
-        viewModelScope.launch {
-            runCatching {
-                when (previewKind) {
+        previewJob = viewModelScope.launch {
+            try {
+                val preview = when (previewKind) {
                     PreviewKind.TEXT -> {
                         val file = repository.downloadFileViaSignedUrl(
                             baseUrl = args.baseUrl,
                             token = args.authToken,
                             fileId = node.id,
                         )
-                        decodeDetailText(file.bytes, file.contentType) to null
+                        LoadedPreview(text = decodeDetailText(file.bytes, file.contentType))
                     }
 
                     PreviewKind.IMAGE,
@@ -454,26 +448,36 @@ class FileDetailViewModel(
                             token = args.authToken,
                             fileId = node.id,
                         )
-                        "" to access.url
+                        LoadedPreview(url = access.url)
                     }
 
-                    PreviewKind.PDF -> "" to null
-                }
-            }.onSuccess { (textContent, previewUrl) ->
-                _uiState.update {
-                    if (generation == previewGeneration && it.currentNode.id == node.id) {
-                        it.copy(
-                            loading = false,
-                            kind = previewKind,
-                            textContent = textContent,
-                            previewUrl = previewUrl,
-                            error = null,
+                    PreviewKind.PDF -> {
+                        val file = repository.cachePreviewFileViaSignedUrl(
+                            context = appContext,
+                            baseUrl = args.baseUrl,
+                            token = args.authToken,
+                            fileId = node.id,
                         )
-                    } else {
-                        it
+                        LoadedPreview(pdfPath = file.localPath)
                     }
                 }
-            }.onFailure { error ->
+                if (generation != previewGeneration || _uiState.value.currentNode.id != node.id) {
+                    preview.pdfPath?.let { File(it).delete() }
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        kind = previewKind,
+                        textContent = preview.text,
+                        previewUrl = preview.url,
+                        pdfFilePath = preview.pdfPath,
+                        error = null,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 _uiState.update { state ->
                     if (generation == previewGeneration && state.currentNode.id == node.id) {
                         state.copy(
@@ -486,6 +490,13 @@ class FileDetailViewModel(
                 }
             }
         }
+    }
+
+    private data class LoadedPreview(val text: String = "", val url: String? = null, val pdfPath: String? = null)
+
+    override fun onCleared() {
+        _uiState.value.pdfFilePath?.let { File(it).delete() }
+        super.onCleared()
     }
 
     private fun finishOperationWithError(error: Throwable) {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +147,7 @@ fun FileDetailScreen(
             FileDetailGalleryPager(
                 state = state,
                 scrollEnabled = !imageZoomed && state.activeOperation == null && !state.deleted,
-                onPageSelected = viewModel::openGalleryIndex,
+                onNodeSelected = viewModel::openGalleryNode,
                 onRetry = viewModel::retry,
                 onImageZoomedChange = { imageZoomed = it },
                 modifier = Modifier
@@ -228,10 +229,10 @@ fun FileDetailScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileDetailGalleryPager(
+internal fun FileDetailGalleryPager(
     state: FileDetailUiState,
     scrollEnabled: Boolean,
-    onPageSelected: (Int) -> Unit,
+    onNodeSelected: (Long) -> Unit,
     onRetry: () -> Unit,
     onImageZoomedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -239,24 +240,16 @@ private fun FileDetailGalleryPager(
     val galleryNodes = state.galleryNodes.ifEmpty { listOf(state.currentNode) }
     val pageCount = galleryNodes.size
     val targetPage = state.galleryIndex.coerceIn(0, pageCount - 1)
-    val pagerState = rememberPagerState(
-        initialPage = targetPage,
-        pageCount = { pageCount },
-    )
-
-    LaunchedEffect(targetPage, pageCount) {
-        if (pagerState.currentPage != targetPage) {
-            pagerState.scrollToPage(targetPage)
-        }
+    val galleryIds = remember(galleryNodes) { galleryNodes.map { it.id } }
+    // A sibling refresh can put the current file at a different index.
+    val pagerState = key(galleryIds) {
+        rememberPagerState(initialPage = targetPage, pageCount = { pageCount })
     }
-
-    LaunchedEffect(pagerState, pageCount) {
-        snapshotFlow { pagerState.currentPage }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { page ->
-                if (page in galleryNodes.indices) {
-                    onPageSelected(page)
-                }
+                galleryIds.getOrNull(page)?.let(onNodeSelected)
             }
     }
 
@@ -264,6 +257,7 @@ private fun FileDetailGalleryPager(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
+            key = { galleryNodes[it].id },
             userScrollEnabled = scrollEnabled && pageCount > 1,
         ) { page ->
             val pageNode = galleryNodes[page]
@@ -402,6 +396,8 @@ private fun FileDetailPreview(
                 onRetry = onRetry,
                 onZoomedChange = onImageZoomedChange,
             )
+
+            state.kind == PreviewKind.PDF && state.pdfFilePath != null -> PdfPreviewContent(state.pdfFilePath)
 
             state.kind == PreviewKind.TEXT -> SelectionContainer {
                 Text(

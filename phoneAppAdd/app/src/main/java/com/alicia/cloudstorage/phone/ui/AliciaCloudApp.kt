@@ -3,10 +3,7 @@ package com.alicia.cloudstorage.phone.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -146,7 +143,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
@@ -184,7 +180,6 @@ import com.alicia.cloudstorage.phone.data.User
 import com.alicia.cloudstorage.phone.data.UserRole
 import com.alicia.cloudstorage.phone.data.isAdmin
 import com.alicia.cloudstorage.phone.data.isRagAdmin
-import java.io.File
 
 private val ScreenBackground = Color(0xFFF7F8FD)
 private val PanelWhite = Color(0xFFFFFFFF)
@@ -4957,51 +4952,6 @@ private fun PreviewDialog(
 }
 
 @Composable
-private fun PdfPreviewContent(filePath: String) {
-    val document = remember(filePath) { runCatching { PdfPreviewDocument(filePath) }.getOrNull() }
-    var pageIndex by rememberSaveable(filePath) { mutableIntStateOf(0) }
-    val pageCount = document?.pageCount ?: 0
-    val pageBitmap = remember(filePath, pageIndex) { document?.renderPage(pageIndex) }
-
-    DisposableEffect(document) {
-        onDispose { document?.close() }
-    }
-
-    DisposableEffect(pageBitmap) {
-        onDispose { pageBitmap?.recycle() }
-    }
-
-    if (document == null || pageBitmap == null) {
-        Text("PDF 预览加载失败，请下载查看。", color = Danger)
-        return
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (pageCount > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
-                    enabled = pageIndex > 0,
-                    modifier = Modifier.weight(1f),
-                ) { Text("上一页") }
-                Text("${pageIndex + 1} / $pageCount", color = Muted, fontSize = 12.sp)
-                OutlinedButton(
-                    onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) },
-                    enabled = pageIndex < pageCount - 1,
-                    modifier = Modifier.weight(1f),
-                ) { Text("下一页") }
-            }
-        }
-        Image(
-            bitmap = pageBitmap.asImageBitmap(),
-            contentDescription = "PDF 页面",
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-            contentScale = ContentScale.Fit,
-        )
-    }
-}
-
-@Composable
 private fun IncomingSharePage(
     state: IncomingShareUiState,
     loggedIn: Boolean,
@@ -6039,33 +5989,3 @@ private fun Context.findPersistedLocalUploadRoot(): Uri? =
         .filter { permission -> permission.isReadPermission && DocumentsContract.isTreeUri(permission.uri) }
         .maxByOrNull { permission -> permission.persistedTime }
         ?.uri
-
-private class PdfPreviewDocument(filePath: String) {
-    private val descriptor = ParcelFileDescriptor.open(File(filePath), ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(descriptor)
-
-    val pageCount: Int
-        get() = renderer.pageCount
-
-    fun renderPage(index: Int): Bitmap? {
-        if (index !in 0 until renderer.pageCount) {
-            return null
-        }
-        return renderer.openPage(index).use { page ->
-            val scale = 2
-            val bitmap = Bitmap.createBitmap(
-                (page.width * scale).coerceAtLeast(1),
-                (page.height * scale).coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888,
-            )
-            bitmap.eraseColor(android.graphics.Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            bitmap
-        }
-    }
-
-    fun close() {
-        renderer.close()
-        descriptor.close()
-    }
-}

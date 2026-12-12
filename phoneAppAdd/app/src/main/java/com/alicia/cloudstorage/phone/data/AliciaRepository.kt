@@ -910,36 +910,46 @@ class AliciaRepository(
         cacheDir: File,
         access: SignedUrlResponse,
         fallbackFileName: String,
-    ): CachedPreviewFile = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(access.url)
-            .get()
-            .build()
+    ): CachedPreviewFile {
+        var partialFile: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url(access.url)
+                    .get()
+                    .build()
 
-        directDownloadClient.newCall(request).execute().use { response ->
-            response.requireSuccessfulSignedDownload("下载文件失败。")
+                directDownloadClient.newCall(request).execute().use { response ->
+                    response.requireSuccessfulSignedDownload("下载文件失败。")
 
-            val body = response.body ?: throw ApiException("下载文件失败。", response.code)
-            val resolvedFileName = parseFileName(response.header("content-disposition"))
-                ?: access.fileName
-                ?: fallbackFileName
-            val previewDirectory = File(cacheDir, "preview-cache").apply { mkdirs() }
-            val suffix = resolvedFileName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
-                ?.let { ".${it.lowercase()}" }
-                ?: ".bin"
-            val tempFile = File.createTempFile("alicia-preview-", suffix, previewDirectory)
+                    val body = response.body ?: throw ApiException("下载文件失败。", response.code)
+                    val resolvedFileName = parseFileName(response.header("content-disposition"))
+                        ?: access.fileName
+                        ?: fallbackFileName
+                    val previewDirectory = File(cacheDir, "preview-cache").apply { mkdirs() }
+                    val suffix = resolvedFileName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+                        ?.let { ".${it.lowercase()}" }
+                        ?: ".bin"
+                    val tempFile = File.createTempFile("alicia-preview-", suffix, previewDirectory)
 
-            body.byteStream().use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
+                    partialFile = tempFile
+
+                    body.byteStream().use { input ->
+                        tempFile.outputStream().use { output ->
+                            copyToWithProgress(input, output, body.contentLength(), onProgress = {})
+                        }
+                    }
+
+                    CachedPreviewFile(
+                        fileName = resolvedFileName,
+                        contentType = response.header("content-type") ?: access.contentType,
+                        localPath = tempFile.absolutePath,
+                    )
                 }
             }
-
-            CachedPreviewFile(
-                fileName = resolvedFileName,
-                contentType = response.header("content-type") ?: access.contentType,
-                localPath = tempFile.absolutePath,
-            )
+        } catch (failure: Throwable) {
+            partialFile?.delete()
+            throw failure
         }
     }
 
