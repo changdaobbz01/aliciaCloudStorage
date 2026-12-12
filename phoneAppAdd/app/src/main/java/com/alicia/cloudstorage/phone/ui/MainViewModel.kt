@@ -310,7 +310,6 @@ class MainViewModel internal constructor(
 
     private val _messages = MutableSharedFlow<String>()
     val messages = _messages.asSharedFlow()
-    private data class CachedDirectory(val items: List<StorageNode>, val nextPage: Int?)
     private val fileDirectoryCache = mutableMapOf<Long?, CachedDirectory>()
     private var dismissedUpdateVersionName: String? = null
     private var currentPreviewCacheFile: File? = null
@@ -690,7 +689,7 @@ class MainViewModel internal constructor(
 
     fun updateFileKeyword(value: String) {
         val files = uiState.value.files
-        val globalFileSearch = files.searchScope == FileSearchScope.GLOBAL && files.category == null
+        val globalFileSearch = files.fileQueryIdentity().isGlobalFileSearch
         val shouldExitSearch = value.isBlank() && files.submittedKeyword.isNotBlank() && !globalFileSearch
         _uiState.update { state ->
             state.copy(files = state.files.copy(keyword = value, highlightedNodeId = null))
@@ -721,24 +720,7 @@ class MainViewModel internal constructor(
             null
         }
         _uiState.update { state ->
-            state.copy(
-                files = state.files.copy(
-                    keyword = "",
-                    submittedKeyword = "",
-                    searchScope = if (state.files.category == null) {
-                        FileSearchScope.CURRENT_FOLDER
-                    } else {
-                        FileSearchScope.GLOBAL
-                    },
-                    items = if (hadSubmittedSearch) cachedItems?.items.orEmpty() else state.files.items,
-                    paging = if (hadSubmittedSearch) DirectoryPaging(cachedItems?.nextPage) else state.files.paging,
-                    hasLoadedFolder = if (hadSubmittedSearch) cachedItems != null else state.files.hasLoadedFolder,
-                    loading = hadSubmittedSearch && cachedItems == null,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                ),
-            )
+            state.copy(files = state.files.clearSearch(cachedItems, hadSubmittedSearch))
         }
         if (hadSubmittedSearch) {
             refreshFiles(forceLoading = false)
@@ -838,17 +820,7 @@ class MainViewModel internal constructor(
             clearFileSearch()
             return
         }
-        _uiState.update { state ->
-            state.copy(
-                files = state.files.copy(
-                    items = emptyList(),
-                    hasLoadedFolder = false,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                    submittedKeyword = normalizedKeyword,
-                ),
-            )
-        }
+        _uiState.update { state -> state.copy(files = state.files.startSearch(normalizedKeyword)) }
         refreshFiles(forceLoading = true)
     }
 
@@ -865,12 +837,7 @@ class MainViewModel internal constructor(
                     filter = StorageNodeFilter.ALL,
                     searchScope = FileSearchScope.GLOBAL,
                     keyword = normalized,
-                    submittedKeyword = normalized,
-                    items = emptyList(),
-                    hasLoadedFolder = false,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                ),
+                ).startSearch(normalized),
             )
         }
         refreshFiles(forceLoading = true)
@@ -1042,21 +1009,7 @@ class MainViewModel internal constructor(
             )
             state.copy(
                 selectedTab = AppTab.FILES,
-                files = state.files.copy(
-                    currentFolderId = targetFolderId,
-                    breadcrumbs = nextBreadcrumbs,
-                    keyword = "",
-                    submittedKeyword = "",
-                    items = cached?.items.orEmpty(),
-                    paging = DirectoryPaging(cached?.nextPage),
-                    hasLoadedFolder = cached != null,
-                    loading = cached == null,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = node.id,
-                    category = null,
-                    searchScope = FileSearchScope.CURRENT_FOLDER,
-                ),
+                files = state.files.browseDirectory(targetFolderId, nextBreadcrumbs, cached, highlight = node.id),
             )
         }
 
@@ -1073,24 +1026,14 @@ class MainViewModel internal constructor(
         _uiState.update { state ->
             state.copy(
                 selectedTab = AppTab.FILES,
-                files = state.files.copy(
-                    currentFolderId = folderId,
-                    breadcrumbs = if (folderId == null) {
+                files = state.files.browseDirectory(
+                    folderId = folderId,
+                    crumbs = if (folderId == null) {
                         defaultBreadCrumbs
                     } else {
                         defaultBreadCrumbs + FolderCrumb(id = folderId, label = folderName)
                     },
-                    keyword = "",
-                    submittedKeyword = "",
-                    items = cached?.items.orEmpty(),
-                    paging = DirectoryPaging(cached?.nextPage),
-                    hasLoadedFolder = cached != null,
-                    loading = cached == null,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                    category = null,
-                    searchScope = FileSearchScope.CURRENT_FOLDER,
+                    cached = cached,
                 ),
             )
         }
@@ -1457,19 +1400,9 @@ class MainViewModel internal constructor(
 
         _uiState.update { state ->
             state.copy(
-                files = state.files.copy(
-                    currentFolderId = node.id,
-                    breadcrumbs = state.files.breadcrumbs + FolderCrumb(id = node.id, label = node.name),
-                    keyword = "",
-                    submittedKeyword = "",
-                    items = emptyList(),
-                    hasLoadedFolder = false,
-                    loading = true,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                    category = null,
-                    searchScope = FileSearchScope.CURRENT_FOLDER,
+                files = state.files.browseDirectory(
+                    folderId = node.id,
+                    crumbs = state.files.breadcrumbs + FolderCrumb(id = node.id, label = node.name),
                 ),
             )
         }
@@ -1491,21 +1424,7 @@ class MainViewModel internal constructor(
         val cached = fileDirectoryCache[target.id]?.takeIf { uiState.value.files.filter == StorageNodeFilter.ALL }
         _uiState.update { state ->
             state.copy(
-                files = state.files.copy(
-                    currentFolderId = target.id,
-                    breadcrumbs = current.take(index + 1),
-                    keyword = "",
-                    submittedKeyword = "",
-                    items = cached?.items.orEmpty(),
-                    paging = DirectoryPaging(cached?.nextPage),
-                    hasLoadedFolder = cached != null,
-                    loading = cached == null,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                    highlightedNodeId = null,
-                    category = null,
-                    searchScope = FileSearchScope.CURRENT_FOLDER,
-                ),
+                files = state.files.browseDirectory(target.id, current.take(index + 1), cached),
             )
         }
 
@@ -3495,15 +3414,11 @@ class MainViewModel internal constructor(
                 val page = repository.fetchStorageNodes(
                     baseUrl = session.baseUrl,
                     token = session.token,
-                    parentId = if (files.category != null || files.searchScope == FileSearchScope.GLOBAL) {
-                        null
-                    } else {
-                        files.currentFolderId
-                    },
-                    keyword = files.submittedKeyword,
-                    filter = if (files.category == null) files.filter else StorageNodeFilter.FILE,
-                    recursive = files.category != null || (files.searchScope == FileSearchScope.GLOBAL && files.submittedKeyword.isNotBlank()),
-                    category = files.category,
+                    parentId = query.parentId,
+                    keyword = query.keyword,
+                    filter = query.requestFilter,
+                    recursive = query.recursive,
+                    category = query.category,
                     page = pageNumber,
                 )
                 if (!isCurrent()) return@launch
@@ -3511,7 +3426,7 @@ class MainViewModel internal constructor(
                 val updated = _uiState.updateAndGet { state ->
                     state.copy(files = state.files.withFilePage(page))
                 }.files
-                if (updated.canPopulateDirectoryCache()) {
+                if (updated.fileQueryIdentity().canPopulateDirectoryCache) {
                     fileDirectoryCache[updated.currentFolderId] = CachedDirectory(updated.items, updated.paging.nextPage)
                 }
             } catch (error: CancellationException) {

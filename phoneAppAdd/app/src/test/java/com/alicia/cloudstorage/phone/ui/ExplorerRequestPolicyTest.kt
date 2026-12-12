@@ -57,18 +57,18 @@ class ExplorerRequestPolicyTest {
 
     @Test
     fun `only an unfiltered browse response can populate directory cache`() {
-        assertTrue(ExplorerUiState(currentFolderId = 7L).canPopulateDirectoryCache())
+        assertTrue(ExplorerUiState(currentFolderId = 7L).fileQueryIdentity().canPopulateDirectoryCache)
         assertFalse(
-            ExplorerUiState(currentFolderId = 7L, submittedKeyword = "报告").canPopulateDirectoryCache(),
+            ExplorerUiState(currentFolderId = 7L, submittedKeyword = "报告").fileQueryIdentity().canPopulateDirectoryCache,
         )
         assertFalse(
-            ExplorerUiState(currentFolderId = 7L, filter = StorageNodeFilter.FOLDER).canPopulateDirectoryCache(),
+            ExplorerUiState(currentFolderId = 7L, filter = StorageNodeFilter.FOLDER).fileQueryIdentity().canPopulateDirectoryCache,
         )
         assertFalse(
-            ExplorerUiState(currentFolderId = 7L, searchScope = FileSearchScope.GLOBAL).canPopulateDirectoryCache(),
+            ExplorerUiState(currentFolderId = 7L, searchScope = FileSearchScope.GLOBAL).fileQueryIdentity().canPopulateDirectoryCache,
         )
         assertFalse(
-            ExplorerUiState(currentFolderId = 7L, category = StorageFileCategory.IMAGE).canPopulateDirectoryCache(),
+            ExplorerUiState(currentFolderId = 7L, category = StorageFileCategory.IMAGE).fileQueryIdentity().canPopulateDirectoryCache,
         )
     }
 
@@ -111,7 +111,7 @@ class ExplorerRequestPolicyTest {
             val last = second.withFilePage(page(3, 8))
             assertEquals(listOf(12L, 11L, 10L, 9L, 8L), last.items.map { it.id })
             assertEquals(DirectoryPaging(), last.paging)
-            assertFalse(last.canPopulateDirectoryCache())
+            assertFalse(last.fileQueryIdentity().canPopulateDirectoryCache)
         }
     }
 
@@ -121,6 +121,22 @@ class ExplorerRequestPolicyTest {
         val filtered = ExplorerUiState(filter = StorageNodeFilter.FOLDER)
         assertEquals(null, category.withFilePage(page(1, 7)).paging.nextPage)
         assertEquals(null, filtered.withFilePage(page(1, 7)).paging.nextPage)
+    }
+
+    @Test
+    fun `request scope and effective filter come from the same query as paging`() {
+        val local = ExplorerUiState(currentFolderId = 7L, submittedKeyword = "report").fileQueryIdentity()
+        assertEquals(7L, local.parentId)
+        assertFalse(local.recursive)
+        val global = local.copy(searchScope = FileSearchScope.GLOBAL)
+        assertEquals(null, global.parentId)
+        assertTrue(global.recursive)
+        assertTrue(global.supportsPaging)
+        val category = local.copy(category = StorageFileCategory.IMAGE)
+        assertEquals(null, category.parentId)
+        assertTrue(category.recursive)
+        assertEquals(StorageNodeFilter.FILE, category.requestFilter)
+        assertFalse(category.supportsPaging)
     }
 
     private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(
