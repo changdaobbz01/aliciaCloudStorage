@@ -52,6 +52,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -1150,6 +1151,7 @@ private fun MainShell(
                 baseUrl = uiState.baseUrl,
                 authToken = uiState.authToken.orEmpty(),
                 onRefresh = viewModel::refreshCurrentTab,
+                onLoadMore = viewModel::loadMoreFiles,
                 onSwitchTrash = { trash -> viewModel.selectTab(if (trash) AppTab.TRASH else AppTab.FILES) },
                 onKeywordChange = { value ->
                     if (isTrashMode) viewModel.updateTrashKeyword(value) else viewModel.updateFileKeyword(value)
@@ -2224,6 +2226,7 @@ private fun FilesScreen(
     baseUrl: String,
     authToken: String,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onSwitchTrash: (Boolean) -> Unit,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
@@ -2352,6 +2355,9 @@ private fun FilesScreen(
                                 onToggleSelection = { onToggleSelection(node) },
                             )
                         }
+                        if (!trashMode && explorer.paging.nextPage != null) {
+                            item(span = { GridItemSpan(maxLineSpan) }) { DirectoryPageFooter(explorer.paging, onLoadMore) }
+                        }
                     }
 
                     else -> LazyColumn(
@@ -2375,6 +2381,9 @@ private fun FilesScreen(
                                 onLongPress = { onNodeLongPress(node) },
                                 onToggleSelection = { onToggleSelection(node) },
                             )
+                        }
+                        if (!trashMode && explorer.paging.nextPage != null) {
+                            item { DirectoryPageFooter(explorer.paging, onLoadMore) }
                         }
                     }
                 }
@@ -2423,6 +2432,20 @@ private fun FilesScreen(
                 filterSheetOpen = false
             },
         )
+    }
+}
+
+@Composable
+private fun DirectoryPageFooter(paging: DirectoryPaging, onLoadMore: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        paging.error?.let { Text(it, color = Muted, fontSize = 12.sp) }
+        TextButton(onClick = onLoadMore, enabled = !paging.loading) {
+            Text(when {
+                paging.loading -> "正在加载"
+                paging.error != null -> "重试加载"
+                else -> "加载更多"
+            })
+        }
     }
 }
 

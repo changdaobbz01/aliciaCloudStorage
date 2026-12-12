@@ -1,7 +1,10 @@
 package com.alicia.cloudstorage.phone.ui
 
 import com.alicia.cloudstorage.phone.data.StorageFileCategory
+import com.alicia.cloudstorage.phone.data.StorageNode
 import com.alicia.cloudstorage.phone.data.StorageNodeFilter
+import com.alicia.cloudstorage.phone.data.StorageNodePage
+import com.alicia.cloudstorage.phone.data.StorageNodeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -68,4 +71,41 @@ class ExplorerRequestPolicyTest {
             ExplorerUiState(currentFolderId = 7L, category = StorageFileCategory.IMAGE).canPopulateDirectoryCache(),
         )
     }
+
+    @Test
+    fun `append keeps previous IDs and selection and ignores an overlapping ID`() {
+        val first = ExplorerUiState().withFilePage(page(1, 12, 11))
+            .copy(selectedNodeIds = setOf(12L), highlightedNodeId = 11L)
+        assertEquals(2, first.paging.nextPage)
+
+        val second = first.withFilePage(page(2, 11, 10))
+        assertEquals(listOf(12L, 11L, 10L), second.items.map { it.id })
+        assertEquals(setOf(12L), second.selectedNodeIds)
+        assertEquals(11L, second.highlightedNodeId)
+        assertEquals(3, second.paging.nextPage)
+
+        val last = second.withFilePage(page(3, 9))
+        assertEquals(listOf(12L, 11L, 10L, 9L), last.items.map { it.id })
+        assertEquals(DirectoryPaging(), last.paging)
+    }
+
+    @Test
+    fun `fresh first page replaces prior items and search does not offer directory pagination`() {
+        val previous = ExplorerUiState().withFilePage(page(1, 12)).copy(
+            highlightedNodeId = 12L, selectedNodeIds = setOf(12L), submittedKeyword = "report",
+        )
+        val refreshed = previous.withFilePage(page(1, 7))
+        assertEquals(listOf(7L), refreshed.items.map { it.id })
+        assertEquals(DirectoryPaging(), refreshed.paging)
+        assertTrue(refreshed.selectedNodeIds.isEmpty())
+        assertEquals(null, refreshed.highlightedNodeId)
+    }
+
+    private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(
+        items = ids.map { id ->
+            StorageNode(id, 7L, "file-$id", StorageNodeType.FILE, 0L, null, null, "", null)
+        },
+        page = number, size = 2, totalItems = 5, totalPages = 3,
+        sortBy = "name", sortDirection = "asc",
+    )
 }
