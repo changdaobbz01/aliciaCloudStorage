@@ -59,7 +59,9 @@ data class LoginPayload(
     val password: String,
 )
 
-data class RequestEmailRegistrationCodePayload(
+data class PasswordResetPayload(val email: String, val code: String, val newPassword: String)
+
+data class EmailCodeRequest(
     val email: String,
 )
 

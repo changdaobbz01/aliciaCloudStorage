@@ -448,6 +448,12 @@ class MainViewModel internal constructor(
         }
     }
 
+    suspend fun requestPasswordResetCode(email: String) =
+        repository.requestPasswordResetCode(normalizeBaseUrl(uiState.value.baseUrl), email)
+
+    suspend fun confirmPasswordReset(email: String, code: String, password: String) =
+        repository.confirmPasswordReset(normalizeBaseUrl(uiState.value.baseUrl), email, code, password)
+
     fun requestEmailRegistrationCode(email: String) {
         val normalizedBaseUrl = runCatching { normalizeBaseUrl(uiState.value.baseUrl) }
             .getOrElse { error ->

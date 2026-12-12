@@ -71,8 +71,16 @@ class AliciaRepository(
 
     suspend fun requestEmailRegistrationCode(baseUrl: String, email: String): ApiMessageResponse =
         serviceFactory.serviceFor(baseUrl)
-            .requestEmailRegistrationCode(RequestEmailRegistrationCodePayload(email = email))
+            .requestEmailRegistrationCode(EmailCodeRequest(email = email))
             .requireBody(fallback = "验证码发送失败，请稍后再试。")
+
+    suspend fun requestPasswordResetCode(baseUrl: String, email: String): String =
+        serviceFactory.serviceFor(baseUrl).requestPasswordResetCode(EmailCodeRequest(email))
+            .requireBody(fallback = "验证码发送失败，请稍后再试。").message
+
+    suspend fun confirmPasswordReset(baseUrl: String, email: String, code: String, password: String): String =
+        serviceFactory.serviceFor(baseUrl).confirmPasswordReset(PasswordResetPayload(email, code, password))
+            .requireBody(fallback = "密码重置失败，请稍后再试。").message
 
     suspend fun verifyEmailRegistration(
         baseUrl: String,

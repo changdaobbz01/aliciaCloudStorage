@@ -28,9 +28,15 @@ interface AliciaCloudService {
         @Body payload: LoginPayload,
     ): Response<IdentityLoginResponse>
 
+    @POST("api/identity/auth/password-reset/email-code")
+    suspend fun requestPasswordResetCode(@Body payload: EmailCodeRequest): Response<ApiMessageResponse>
+
+    @POST("api/identity/auth/password-reset/confirm")
+    suspend fun confirmPasswordReset(@Body payload: PasswordResetPayload): Response<ApiMessageResponse>
+
     @POST("api/identity/auth/register/email-code")
     suspend fun requestEmailRegistrationCode(
-        @Body payload: RequestEmailRegistrationCodePayload,
+        @Body payload: EmailCodeRequest,
     ): Response<ApiMessageResponse>
 
     @POST("api/identity/auth/register/verify")

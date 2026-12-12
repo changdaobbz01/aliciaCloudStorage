@@ -110,6 +110,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -391,6 +392,9 @@ fun AliciaCloudApp(viewModel: MainViewModel) {
                 sendingCode = uiState.isSendingRegistrationCode,
                 registering = uiState.isSubmittingRegistration,
                 onLogin = viewModel::login,
+                onRequestResetCode = viewModel::requestPasswordResetCode,
+                onResetPassword = viewModel::confirmPasswordReset,
+                onNotice = ::showToast,
                 onRequestRegistrationCode = viewModel::requestEmailRegistrationCode,
                 onRegister = viewModel::registerWithEmail,
             )
@@ -619,6 +623,9 @@ private fun LoginScreen(
     sendingCode: Boolean,
     registering: Boolean,
     onLogin: (String, String) -> Unit,
+    onRequestResetCode: suspend (String) -> String,
+    onResetPassword: suspend (String, String, String) -> String,
+    onNotice: (String) -> Unit,
     onRequestRegistrationCode: (String) -> Unit,
     onRegister: (String, String, String, String) -> Unit,
 ) {
@@ -681,7 +688,23 @@ private fun LoginScreen(
                     .background(PanelWhite)
                     .addCardChrome(loginShape)
                     .padding(horizontal = 20.dp, vertical = 22.dp),
-            ) {
+            ) authCard@{
+                if (authMode == "recover") {
+                    PasswordRecoveryForm(
+                        initialEmail = identifier.takeIf { '@' in it }.orEmpty(),
+                        style = LoginControlStyle,
+                        sendCode = onRequestResetCode,
+                        resetPassword = onResetPassword,
+                        onBack = { authMode = "login" },
+                        onSuccess = { email, message ->
+                            identifier = email
+                            password = ""
+                            authMode = "login"
+                            onNotice(message)
+                        },
+                    )
+                    return@authCard
+                }
                 Text(
                     text = if (authMode == "login") "欢迎回来" else "创建账号",
                     color = Ink,
@@ -765,6 +788,10 @@ private fun LoginScreen(
                             .fillMaxWidth()
                             .height(54.dp),
                     )
+                    TextButton(
+                        onClick = { password = ""; authMode = "recover" },
+                        enabled = !busy,
+                    ) { Text("忘记密码") }
                 } else {
                     AddTextField(
                         style = LoginControlStyle,

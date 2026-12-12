@@ -10,6 +10,8 @@ class AliciaCloudServiceRoutesTest {
     @Test
     fun `routes identity writes to identity api`() {
         assertEquals("api/identity/auth/login", postPath("login"))
+        assertEquals("api/identity/auth/password-reset/email-code", postPath("requestPasswordResetCode"))
+        assertEquals("api/identity/auth/password-reset/confirm", postPath("confirmPasswordReset"))
         assertEquals("api/identity/auth/register/email-code", postPath("requestEmailRegistrationCode"))
         assertEquals("api/identity/auth/register/verify", postPath("verifyEmailRegistration"))
         assertEquals("api/identity/auth/token/refresh", postPath("refreshToken"))
