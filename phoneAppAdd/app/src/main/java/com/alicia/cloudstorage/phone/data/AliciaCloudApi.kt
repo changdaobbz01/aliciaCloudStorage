@@ -157,6 +157,32 @@ interface AliciaCloudService {
         @Part file: MultipartBody.Part,
     ): Response<StorageNode>
 
+    @POST("api/storage/files/multipart")
+    suspend fun createMultipart(
+        @Header("Authorization") auth: String, @Body request: MultipartUploadRequest,
+    ): Response<MultipartStatus>
+
+    @GET("api/storage/files/multipart/{uploadToken}")
+    suspend fun multipartStatus(
+        @Header("Authorization") auth: String, @Path("uploadToken") token: String,
+    ): Response<MultipartStatus>
+
+    @POST("api/storage/files/multipart/{uploadToken}/parts/{number}")
+    suspend fun uploadMultipartPart(
+        @Header("Authorization") auth: String, @Path("uploadToken") token: String,
+        @Path("number") number: Int, @Body part: RequestBody,
+    ): Response<MultipartPart>
+
+    @POST("api/storage/files/multipart/{uploadToken}/complete")
+    suspend fun completeMultipart(
+        @Header("Authorization") auth: String, @Path("uploadToken") token: String,
+    ): Response<StorageNode>
+
+    @DELETE("api/storage/files/multipart/{uploadToken}")
+    suspend fun abortMultipart(
+        @Header("Authorization") auth: String, @Path("uploadToken") token: String,
+    ): Response<ApiMessageResponse>
+
     @PUT("api/storage/nodes/{nodeId}/rename")
     suspend fun renameNode(
         @Header("Authorization") authorization: String,

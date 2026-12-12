@@ -1211,7 +1211,7 @@ private fun MainShell(
                 selectedTab = uiState.transferPanelTab,
                 onTab = viewModel::selectTransferPanelTab,
                 onCancel = viewModel::cancelTransfer,
-                onRetryDownload = viewModel::retryDownloadTransfer,
+                onRetryTransfer = viewModel::retryTransfer,
             )
 
             AppTab.TEAM -> TeamScreen(
@@ -3376,7 +3376,7 @@ private fun TransferScreen(
     selectedTab: TransferPanelTab,
     onTab: (TransferPanelTab) -> Unit,
     onCancel: (Long) -> Unit,
-    onRetryDownload: (Long) -> Unit,
+    onRetryTransfer: (Long) -> Unit,
 ) {
     var statusFilter by rememberSaveable(selectedTab) { mutableStateOf(TransferStatusFilter.ALL) }
     val tabTasks = tasks.filter {
@@ -3430,7 +3430,7 @@ private fun TransferScreen(
                     TransferTaskCard(
                         task = task,
                         onCancel = { onCancel(task.id) },
-                        onRetry = { onRetryDownload(task.id) },
+                        onRetry = { onRetryTransfer(task.id) },
                     )
                 }
             }
@@ -4769,7 +4769,7 @@ private fun TransferTaskCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        transferStatusLabel(task.status),
+                        if (task.cancelPending) "等待取消" else transferStatusLabel(task.status),
                         color = statusColor,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
@@ -4784,24 +4784,29 @@ private fun TransferTaskCard(
                         progress = transferProgressFraction(task),
                         modifier = Modifier.weight(1f),
                     )
-                    if (task.kind == TransferKind.DOWNLOAD && task.status == TransferStatus.FAILED) {
-                        TransferRetryButton(onClick = onRetry)
+                    if ((task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) && task.status == TransferStatus.FAILED) {
+                        val label = when {
+                            task.cancelPending -> "重试取消"
+                            task.kind == TransferKind.UPLOAD -> "继续上传"
+                            else -> "重新下载"
+                        }
+                        TransferRetryButton(label = label, onClick = onRetry)
                     }
                 }
             }
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .noRippleClickable(enabled = task.isTransferActive(), onClick = onCancel),
+                    .noRippleClickable(enabled = !task.cancelPending && (task.isTransferActive() || task.canRetryUpload), onClick = onCancel),
                 contentAlignment = Alignment.Center,
             ) {
                 ReferenceIcon(
                     ReferenceAsset.MoreBlack,
-                    contentDescription = if (task.isTransferActive()) "取消任务" else "任务操作",
+                    contentDescription = if (task.isTransferActive() || task.canRetryUpload) "取消任务" else "任务操作",
                     modifier = Modifier
                         .size(23.dp)
                         .scale(1.35f),
-                    opacity = if (task.isTransferActive()) 1f else 0.62f,
+                    opacity = if (task.isTransferActive() || task.canRetryUpload) 1f else 0.62f,
                 )
             }
         }
@@ -4880,7 +4885,7 @@ private fun TransferProgressBar(
 }
 
 @Composable
-private fun TransferRetryButton(onClick: () -> Unit) {
+private fun TransferRetryButton(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .height(26.dp)
@@ -4890,7 +4895,7 @@ private fun TransferRetryButton(onClick: () -> Unit) {
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text("重新下载", color = PrimaryBlueDeep, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = PrimaryBlueDeep, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 

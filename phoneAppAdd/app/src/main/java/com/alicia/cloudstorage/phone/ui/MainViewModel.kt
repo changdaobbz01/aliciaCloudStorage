@@ -37,6 +37,7 @@ import com.alicia.cloudstorage.phone.data.StorageNodeFilter
 import com.alicia.cloudstorage.phone.data.StorageNodeType
 import com.alicia.cloudstorage.phone.data.TransferHistoryPersistence
 import com.alicia.cloudstorage.phone.data.TransferHistoryStore
+import com.alicia.cloudstorage.phone.data.MultipartUpload
 import com.alicia.cloudstorage.phone.data.TransferProgress
 import com.alicia.cloudstorage.phone.data.UsageHistoryPoint
 import com.alicia.cloudstorage.phone.data.User
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -150,6 +152,8 @@ data class TransferTask(
     val locationLabel: String? = null,
     val errorMessage: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
+    val canRetryUpload: Boolean = false,
+    val cancelPending: Boolean = false,
 )
 
 data class FilePreviewState(
@@ -324,6 +328,8 @@ class MainViewModel internal constructor(
     private var trashRefreshJob: Job? = null
     private var trashRefreshGeneration = 0L
     private var nextTransferId = 1L
+    private data class UploadRun(val file: ResolvedLocalUploadFile, val transfer: MultipartUpload = MultipartUpload())
+    private val uploadRuns = mutableMapOf<Long, UploadRun>()
     private val transferJobs = ConcurrentHashMap<Long, Job>()
     private val transferHistoryCoordinator = TransferHistoryCoordinator(
         persistence = transferHistoryPersistence,
@@ -354,6 +360,7 @@ class MainViewModel internal constructor(
         viewModelScope.launch {
             transferJobs.values.forEach { job -> job.cancel() }
             transferJobs.clear()
+            uploadRuns.clear()
             transferHistoryCoordinator.clearActive()
             nextTransferId = 1L
             cancelManualRefreshLoading()
@@ -648,7 +655,7 @@ class MainViewModel internal constructor(
                     task.status == TransferStatus.QUEUED ||
                         task.status == TransferStatus.PREPARING ||
                         task.status == TransferStatus.RUNNING ||
-                        (task.kind == TransferKind.DOWNLOAD && task.status == TransferStatus.FAILED)
+                        ((task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) && task.status == TransferStatus.FAILED)
                 },
             )
         }
@@ -656,9 +663,22 @@ class MainViewModel internal constructor(
     }
 
     fun cancelTransfer(taskId: Long) {
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
+        if (task.status == TransferStatus.COMPLETED || task.status == TransferStatus.CANCELED) return
+        val upload = uploadRuns[taskId]
+        if (upload != null && upload.transfer.started) {
+            if (!upload.transfer.requestCancel()) {
+                emitMessage("正在确认合并结果。如果传输失败，请点继续上传。")
+                return
+            }
+            updateTransfer(taskId) { it.copy(cancelPending = true) }
+            if (task.status == TransferStatus.FAILED) retryTransfer(taskId)
+            return
+        }
+        upload?.transfer?.requestCancel()
         transferJobs[taskId]?.cancel()
-        updateTransfer(taskId) { task ->
-            task.copy(
+        updateTransfer(taskId) { current ->
+            current.copy(
                 status = TransferStatus.CANCELED,
                 errorMessage = null,
             )
@@ -1419,6 +1439,7 @@ class MainViewModel internal constructor(
             }.onSuccess { response ->
                 transferJobs.values.forEach { job -> job.cancel() }
                 transferJobs.clear()
+                uploadRuns.clear()
                 transferHistoryCoordinator.clearActive()
                 nextTransferId = 1L
                 cancelManualRefreshLoading()
@@ -1793,49 +1814,90 @@ class MainViewModel internal constructor(
             )
         }
 
-        queuedUploads.forEach { queued ->
-            updateTransfer(queued.taskId) { task -> task.copy(status = TransferStatus.PREPARING) }
-            val taskJob = viewModelScope.launch {
-                runCatching {
-                    repository.uploadFile(
-                        context = appContext,
-                        baseUrl = session.baseUrl,
-                        token = session.token,
-                        parentId = queued.file.parentId,
-                        uri = queued.file.uri,
-                        onProgress = { progress -> updateTransferProgress(queued.taskId, progress) },
-                    )
-                }.onSuccess { uploadedNode ->
-                    summary.successCount += 1
-                    summary.uploadedNodeIds += uploadedNode.id
-                    updateTransfer(queued.taskId) { task ->
-                        task.copy(
-                            status = TransferStatus.COMPLETED,
-                            transferredBytes = task.totalBytes ?: task.transferredBytes,
-                            progressPercent = 100,
-                            errorMessage = null,
-                        )
-                    }
-                }.onFailure { error ->
-                    if (error is CancellationException) {
-                        updateTransfer(queued.taskId) { task -> task.copy(status = TransferStatus.CANCELED) }
-                    } else {
-                        if (summary.firstError == null) {
-                            summary.firstError = error
+        for (queued in queuedUploads) {
+            if (!session.isCurrent()) break
+            if (uiState.value.transfers.any { it.id == queued.taskId && it.status == TransferStatus.QUEUED }) {
+                val run = UploadRun(queued.file)
+                uploadRuns[queued.taskId] = run
+                startUploadTransfer(session, queued.taskId, run, summary).join()
+            }
+        }
+    }
+
+    fun retryTransfer(taskId: Long) {
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
+        if (task.kind == TransferKind.DOWNLOAD) {
+            retryDownloadTransfer(taskId)
+            return
+        }
+        val session = authenticatedSession() ?: return
+        val run = uploadRuns[taskId] ?: return
+        if (task.status == TransferStatus.FAILED && transferJobs[taskId]?.isActive != true) {
+            startUploadTransfer(session, taskId, run, null)
+        }
+    }
+
+    private fun startUploadTransfer(session: AuthSession, taskId: Long, run: UploadRun, summary: UploadBatchSummary?): Job {
+        updateTransfer(taskId) { it.copy(status = TransferStatus.PREPARING, errorMessage = null, canRetryUpload = false) }
+        val transfer = run.transfer
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val node = if (transfer.cancelPending) null else repository.uploadFile(
+                    context = appContext, baseUrl = session.baseUrl, token = session.token,
+                    parentId = run.file.parentId, uri = run.file.uri, transfer = transfer,
+                    onProgress = { progress -> updateTransferProgress(taskId, progress) },
+                )
+                if (transfer.cancelPending) transfer.checkCancellation()
+                if (uploadRuns[taskId] !== run) return@launch
+                finishUpload(taskId, node, summary)
+            } catch (error: Exception) {
+                if (uploadRuns[taskId] !== run) return@launch
+                if (transfer.cancelPending || error is CancellationException) {
+                    try {
+                        val canceled = !transfer.cancelPending || !transfer.started ||
+                            repository.abortUpload(session.baseUrl, session.token, transfer)
+                        if (uploadRuns[taskId] !== run) return@launch
+                        if (canceled) {
+                            updateTransfer(taskId) { it.copy(status = TransferStatus.CANCELED, cancelPending = false) }
+                        } else {
+                            finishUpload(taskId, null, summary)
                         }
-                        updateTransfer(queued.taskId) { task ->
-                            task.copy(
-                                status = TransferStatus.FAILED,
-                                errorMessage = error.readableMessage(),
-                            )
-                        }
+                    } catch (abortError: Exception) {
+                        if (uploadRuns[taskId] !== run) return@launch
+                        updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED, canRetryUpload = true,
+                            errorMessage = "取消尚未完成，请联网后重试。") }
                     }
+                } else {
+                    if (summary != null && summary.firstError == null) summary.firstError = error
+                    updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED, canRetryUpload = transfer.started,
+                        errorMessage = error.readableMessage()) }
+                }
+            } finally {
+                if (uploadRuns[taskId] === run && uiState.value.transfers.none { it.id == taskId && it.canRetryUpload }) {
+                    uploadRuns.remove(taskId)
                 }
             }
-            transferJobs[queued.taskId] = taskJob
-            taskJob.invokeOnCompletion { transferJobs.remove(queued.taskId) }
-            taskJob.join()
         }
+        transferJobs[taskId] = job
+        job.invokeOnCompletion { transferJobs.remove(taskId, job) }
+        job.start()
+        return job
+    }
+
+    private fun finishUpload(taskId: Long, node: StorageNode?, summary: UploadBatchSummary?) {
+        if (summary != null) {
+            summary.successCount++
+            if (node != null) summary.uploadedNodeIds += node.id
+        }
+        updateTransfer(taskId) {
+            it.copy(
+                status = TransferStatus.COMPLETED,
+                progressPercent = 100,
+                transferredBytes = it.totalBytes ?: it.transferredBytes,
+                cancelPending = false,
+            )
+        }
+        if (summary == null) refreshAfterMutation(refreshFiles = true, refreshTrash = false)
     }
 
     fun moveSelectedNodes(parentId: Long?, onSuccess: () -> Unit = {}) {
@@ -2990,7 +3052,7 @@ class MainViewModel internal constructor(
         taskJob.invokeOnCompletion { transferJobs.remove(taskId) }
     }
 
-    fun retryDownloadTransfer(taskId: Long) {
+    private fun retryDownloadTransfer(taskId: Long) {
         val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
 
         if (task.kind != TransferKind.DOWNLOAD || task.status != TransferStatus.FAILED) {
@@ -3177,6 +3239,7 @@ class MainViewModel internal constructor(
     private suspend fun clearLocalAuthenticatedState(baseUrl: String) {
         transferJobs.values.forEach { job -> job.cancel() }
         transferJobs.clear()
+        uploadRuns.clear()
         transferHistoryCoordinator.clearActive()
         nextTransferId = 1L
         cancelManualRefreshLoading()
@@ -3808,6 +3871,8 @@ class MainViewModel internal constructor(
                 transfers = (listOf(task) + state.transfers).take(MAX_TRANSFER_HISTORY),
             )
         }
+        val retained = uiState.value.transfers.mapTo(mutableSetOf()) { it.id }
+        uploadRuns.keys.removeAll { it !in retained && transferJobs[it]?.isActive != true }
         transferHistoryCoordinator.persist(task, immediate = true)
         return task.id
     }
@@ -4174,6 +4239,7 @@ class MainViewModel internal constructor(
         appUpdateDownloadJob?.cancel()
         transferJobs.values.forEach { job -> job.cancel() }
         transferJobs.clear()
+        uploadRuns.clear()
         transferHistoryCoordinator.close()
         clearPreviewArtifacts()
         super.onCleared()

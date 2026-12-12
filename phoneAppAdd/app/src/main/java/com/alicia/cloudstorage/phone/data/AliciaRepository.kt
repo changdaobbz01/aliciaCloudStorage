@@ -23,6 +23,8 @@ import retrofit2.Response
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.net.URLDecoder
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -342,39 +344,42 @@ class AliciaRepository(
             )
             .requireBody(fallback = "新建文件夹失败。")
 
-    suspend fun uploadFile(
+    internal suspend fun abortUpload(baseUrl: String, token: String, transfer: MultipartUpload): Boolean =
+        transfer.abort(serviceFactory.serviceFor(baseUrl), authorization(token))
+
+    internal suspend fun uploadFile(
         context: Context,
         baseUrl: String,
         token: String,
         parentId: Long?,
         uri: Uri,
+        transfer: MultipartUpload,
         onProgress: (TransferProgress) -> Unit = {},
-    ): StorageNode {
+    ): StorageNode? = withContext(Dispatchers.IO) {
+        transfer.checkCancellation()
+        val api = serviceFactory.serviceFor(baseUrl)
+        val auth = authorization(token)
+        val resume = transfer.status(api, auth)
+        // The completion response may have been lost; the cloud node already exists.
+        if (resume?.status == "COMPLETED") return@withContext null
         val asset = context.contentResolver.resolveOpenableAsset(uri)
-
-        if ((asset.sizeBytes ?: 0L) > MAX_DIRECT_UPLOAD_BYTES) {
-            throw ApiException(
-                message = "Android 首版先支持 20 MB 以内直传，大文件分片上传下一轮继续补。",
-                status = 400,
-            )
-        }
-
-        val suffix = asset.fileName.substringAfterLast('.', "").ifBlank { "bin" }
-        val tempFile = File.createTempFile("alicia-upload-", ".$suffix", context.cacheDir)
-
+        val tempFile = File.createTempFile("alicia-upload-", ".tmp", context.cacheDir)
         try {
+            val digest = MessageDigest.getInstance("SHA-256")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 tempFile.outputStream().use { output ->
-                    input.copyTo(output)
+                    DigestInputStream(input, digest).use { snapshot ->
+                        copyToWithProgress(snapshot, output, asset.sizeBytes) { transfer.checkCancellation() }
+                    }
                 }
             } ?: throw ApiException("无法读取你选择的文件。", 400)
 
             val resolvedSizeBytes = tempFile.length()
-            if (resolvedSizeBytes > MAX_DIRECT_UPLOAD_BYTES) {
-                throw ApiException(
-                    message = "Android 首版先支持 20 MB 以内直传，大文件分片上传下一轮继续补。",
-                    status = 400,
-                )
+            transfer.checkCancellation()
+            if (resolvedSizeBytes > MAX_DIRECT_UPLOAD_BYTES || transfer.started) {
+                val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+                return@withContext transfer.upload(api, auth,
+                    tempFile, asset.fileName, parentId, asset.contentType, fingerprint, resume, onProgress)
             }
 
             val requestBody = ProgressRequestBody(
@@ -392,7 +397,7 @@ class AliciaRepository(
                 ?.toString()
                 ?.toRequestBody("text/plain".toMediaTypeOrNull())
 
-            return serviceFactory.serviceFor(baseUrl)
+            serviceFactory.serviceFor(baseUrl)
                 .uploadFile(
                     authorization = authorization(token),
                     parentId = parentIdPart,

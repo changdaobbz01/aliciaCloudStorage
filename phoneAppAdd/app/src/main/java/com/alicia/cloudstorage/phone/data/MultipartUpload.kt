@@ -1,0 +1,132 @@
+package com.alicia.cloudstorage.phone.data
+
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+
+data class MultipartUploadRequest(
+    val parentId: Long?,
+    val fileName: String,
+    val fileSize: Long,
+    val contentType: String?,
+    val chunkSize: Long,
+    val totalChunks: Int,
+    val fingerprint: String,
+)
+
+data class MultipartPart(val partNumber: Int, val size: Long)
+
+data class MultipartStatus(
+    val uploadToken: String,
+    val fileSize: Long,
+    val chunkSize: Long,
+    val totalChunks: Int,
+    val uploadedParts: List<MultipartPart>,
+    val status: String,
+)
+
+// One instance per transfer row. The create request is repeatable even if its response was lost.
+internal class MultipartUpload {
+    private val attemptId = UUID.randomUUID()
+    @Volatile private var request: MultipartUploadRequest? = null
+    @Volatile private var token: String? = null
+    @Volatile private var cancelRequested = false
+    private var completing = false
+
+    val started get() = request != null
+    val cancelPending get() = cancelRequested
+
+    @Synchronized fun requestCancel(): Boolean {
+        if (completing) return false
+        cancelRequested = true
+        return true
+    }
+
+    fun checkCancellation() {
+        if (cancelRequested) throw CancellationException("已取消上传。")
+    }
+
+    @Synchronized private fun beginComplete() {
+        checkCancellation()
+        completing = true
+    }
+
+    @Synchronized private fun endComplete() { completing = false }
+
+    suspend fun status(api: AliciaCloudService, auth: String): MultipartStatus? = token?.let {
+        api.multipartStatus(auth, it).requireBodyWithCloudError("读取分片上传进度失败。")
+    }
+
+    // A rejected abort may mean an earlier completion already committed its node.
+    suspend fun abort(api: AliciaCloudService, authorization: String): Boolean {
+        val created = request ?: return true
+        val uploadToken = token ?: api.createMultipart(authorization, created)
+            .requireBodyWithCloudError("未能确认待取消的上传会话。").uploadToken.also { token = it }
+        try {
+            api.abortMultipart(authorization, uploadToken).requireBodyWithCloudError("取消尚未完成，请联网重试。")
+            return true
+        } catch (error: ApiException) {
+            if (error.status == 400 && status(api, authorization)?.status == "COMPLETED") return false
+            throw error
+        }
+    }
+
+    suspend fun upload(
+        api: AliciaCloudService, authorization: String, file: File, fileName: String,
+        parentId: Long?, mime: String?, sha256: String, resume: MultipartStatus?, onProgress: (TransferProgress) -> Unit,
+    ): StorageNode {
+        val size = file.length()
+        val chunk = 4L * 1024 * 1024
+        val count = (size - 1) / chunk + 1
+        require(count in 1..10000) { "文件超过分片上传大小上限。" }
+        val plan = MultipartUploadRequest(parentId, fileName, size, mime, chunk, count.toInt(), "$attemptId-$sha256")
+        require(request == null || request == plan) { "源文件已改变，请取消旧任务并重新选择文件。" }
+        checkCancellation()
+        request = plan
+        val existing = token
+        val state = resume ?: api.createMultipart(authorization, plan).requireBodyWithCloudError("创建上传会话失败。")
+        check(state.uploadToken.isNotBlank() && (existing == null || existing == state.uploadToken))
+        token = state.uploadToken
+        check(state.status == "IN_PROGRESS") { "原上传会话已关闭，请重新选择文件。" }
+        check(state.fileSize == size && state.chunkSize == chunk && state.totalChunks == plan.totalChunks)
+        fun partSize(number: Int) = minOf(chunk, size - (number - 1L) * chunk)
+        endComplete() // A status read has confirmed that the server is still accepting parts.
+        val received = state.uploadedParts.associateBy { it.partNumber }
+        check(received.size == state.uploadedParts.size && received.all { (n, part) ->
+            n in 1..plan.totalChunks && part.size == partSize(n)
+        }) { "服务端分片进度与源文件不一致。" }
+        var confirmed = received.values.sumOf { it.size }
+        onProgress(TransferProgress(confirmed, size))
+        RandomAccessFile(file, "r").use { input ->
+            for (number in 1..plan.totalChunks) {
+                currentCoroutineContext().ensureActive()
+                checkCancellation()
+                if (number in received) continue
+                val bytes = ByteArray(partSize(number).toInt())
+                input.seek((number - 1L) * chunk)
+                input.readFully(bytes)
+                val ack = api.uploadMultipartPart(authorization, state.uploadToken, number,
+                    bytes.toRequestBody("application/octet-stream".toMediaType()))
+                    .requireBodyWithCloudError("上传第 ${number} 个分片失败。")
+                if (ack.partNumber != number || ack.size != bytes.size.toLong()) {
+                    throw IOException("分片回执与发送内容不一致。")
+                }
+                confirmed += ack.size
+                onProgress(TransferProgress(confirmed, size))
+            }
+        }
+        beginComplete()
+        return try {
+            api.completeMultipart(authorization, state.uploadToken).requireBodyWithCloudError("合并分片失败。")
+        } catch (error: ApiException) {
+            endComplete()
+            throw error
+        }
+    }
+}
