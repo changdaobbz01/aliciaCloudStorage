@@ -137,6 +137,16 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 `ALICIA_RAG_CONFIRMATION_MESSAGE` 用于配置用户点击“确认计划”后，移动端发给 RAG 的确认短语；RAG 会根据该短语继续生成受控的 `backendActionDraft`。
 
+## 文件列表真机回归
+
+在仓库根目录用 Python 3.9+、项目 JDK、Android SDK 和已授权的 ADB 设备运行：
+
+```powershell
+python phoneAppAdd/scripts/search-paging/run.py --serial <ADB设备序列号>
+```
+
+脚本启动本机 CloudStorageApi 和 H2，使用回环端口 18786、18787、独立调试包和模拟身份。最终输出的报告目录包含构建日志、JUnit 真机结果和逐页文件 ID。小米设备弹出 USB 安装提示时点「继续安装」。固定清单共 205 个匹配文件，其中当前目录 105 个。八项专项覆盖两个搜索入口、断网重试、换词、切目录、切搜索范围、多选以及窄屏宫格。
+
 ## 后续建议
 
 - 使用同一 Android release keystore 持续发版，保证后续 APK 可以平滑升级
