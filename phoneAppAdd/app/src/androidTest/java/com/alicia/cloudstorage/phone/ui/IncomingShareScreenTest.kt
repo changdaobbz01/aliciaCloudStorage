@@ -70,7 +70,9 @@ class IncomingShareScreenTest {
                 }
             }
         }
-        for (index in 1..12) {
+        val scenes = InstrumentationRegistry.getArguments().getString("incomingShareScenes")
+            ?.split(",")?.map(String::toInt) ?: (1..12).toList()
+        for (index in scenes) {
             if (index == 11) compose.mainClock.autoAdvance = false
             compose.runOnIdle {
                 scene.intValue = index
@@ -102,7 +104,7 @@ class IncomingShareScreenTest {
                 12 -> compose.onNodeWithText("分享内容为空").assertExists()
             }
             // The loading spinner is animated; capture its layout, not a random frame.
-            Thread.sleep(250)
+            Thread.sleep(InstrumentationRegistry.getArguments().getString("captureSettleMillis")?.toLong() ?: 250)
             val bitmap = if (index == 5 || index == 10) inst.uiAutomation.takeScreenshot()!!
                 else compose.onNodeWithTag("incoming-share-frame").captureToImage().asAndroidBitmap()
             File(out, "%02d.png".format(index)).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

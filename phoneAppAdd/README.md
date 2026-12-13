@@ -141,6 +141,12 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 `ui/AliciaCloudApp.kt` 负责应用入口、身份分支、全局消息和弹层。登录、注册和邮箱找回密码的界面集中在 `ui/LoginScreen.kt` 与 `ui/PasswordRecoveryForm.kt`，通过参数和回调接入身份服务。
 
+文件操作弹层位于 `ui/FileOperationSheets.kt`，包含上传、新建文件夹、文件操作菜单和移动目标选择。文件操作菜单可纵向滚动，窄屏中的最后一项可完整滚动到视口内；菜单内容、配色和业务回调沿用原实现。确认、预览和更新提示及进度位于 `ui/AppDialogs.kt`，更新下载中的按钮和返回行为继续沿用原限制。
+
+页头按钮、头像、选择指示、分组描边与加载／错误／空状态位于 `ui/SharedPresentation.kt`；文件缩略图、类型展示和对应辅助方法位于 `ui/NodePresentation.kt`。共享组件沿用原函数签名、资源和状态键，`MainShell` 及 ViewModel 的业务状态生命周期保持原作用域。
+
+`SharedDialogsTest` 以 instrumentation 参数 `sharedDialogPrototypes=true` 采集 18 个固定数据的弹层与预览状态，截图位于应用缓存 `shared-dialog-prototypes`。追加 `verifyScrollableActions=true` 会验证文件菜单最后一项完整可达并保留末行截图。更新按钮仅验证回调，测试不会下载安装包。
+
 首页及欢迎区、容量卡、分类、最近文件位于 `ui/HomeScreen.kt`，首页与 AI 对话页继续共用原人物素材和页头组件。主底栏、中央 AI 入口、悬浮添加及底栏轮廓位于 `ui/MainNavigation.kt`。
 
 `ui/MainShell.kt` 承载主页面切换、AI 打开和返回、系统文件选择器及上传／下载／分享接线。框架状态、`remember`／`rememberSaveable` 的键与注册顺序沿用原实现，Activity Result 回调仍与框架处于同一作用域。

@@ -99,7 +99,9 @@ class SharedDialogsTest {
                 }
             }
         }
-        for (index in 1..18) {
+        val scenes = InstrumentationRegistry.getArguments().getString("sharedDialogScenes")
+            ?.split(",")?.map(String::toInt) ?: (1..18).toList()
+        for (index in scenes) {
             val animated = index == 5 || index == 13
             if (animated) compose.mainClock.autoAdvance = false
             compose.runOnIdle { scene.intValue = index; action = "" }
@@ -118,7 +120,8 @@ class SharedDialogsTest {
                 17 -> compose.onNodeWithText("PDF 预览加载失败，请下载查看。").assertDoesNotExist()
                 18 -> compose.onNodeWithText("此类型建议使用系统播放器打开。").assertExists()
             }
-            Thread.sleep(250)
+            Thread.sleep(InstrumentationRegistry.getArguments().getString("captureSettleMillis")?.toLong()
+                ?: if (index == scenes.first()) 1000 else 250)
             val shot = inst.uiAutomation.takeScreenshot()!!
             File(output, "%02d.png".format(index)).outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
             compose.mainClock.autoAdvance = true
