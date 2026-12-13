@@ -153,7 +153,7 @@ abstract class AsyncIsolationFixture {
             messageJob=model.viewModelScope.launch { model.messages.collect { messages.add(it) } }
             host.setContent { AliciaCloudTheme { Box(Modifier.widthIn(max=width.dp)) { AliciaCloudApp(model) } } }
         }
-        await { !model.uiState.value.isBooting && model.uiState.value.currentUser?.id==88L && !model.uiState.value.home.loading };ready()
+        await { !model.uiState.value.isBooting && model.uiState.value.currentUser?.id==88L && !model.uiState.value.home.loading && model.uiState.value.home.overview!=null };ready()
         Unit
     }
     @After fun finish() {

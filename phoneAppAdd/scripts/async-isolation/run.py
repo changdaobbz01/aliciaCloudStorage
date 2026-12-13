@@ -20,6 +20,7 @@ if suite.startswith('repro'):
     cases=[('preview','PreviewIsolationTest#closeIgnoresLateSuccess',1),('target','ShareTargetIsolationTest#closeReopenRejectsOldFolderSnapshot',1),('save','ShareSaveIsolationTest#closeReopenRejectsLateSaveSuccess',1)]
 else:cases=[('preview','PreviewIsolationTest',8),('target','ShareTargetIsolationTest',6),('save','ShareSaveIsolationTest',8)]
 if suite=='flows':cases=[('flows','IncomingShareFlowTest',6)]
+if suite=='home':cases=[('home','HomeIsolationTest',6)]
 try:
     assert (LAB/'ready').exists() and not (LAB/'stop').exists()
     apk=ROOT/'phoneAppAdd/app/build/outputs/apk'

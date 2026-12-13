@@ -90,6 +90,8 @@ class MainViewModel internal constructor(
     private var dismissedUpdateVersionName: String? = null
     private var appUpdateCheckJob: Job? = null
     private var appUpdateDownloadJob: Job? = null
+    private var homeRefreshJob: Job? = null
+    private var homeRefreshGeneration = 0L
     private var manualRefreshJob: Job? = null
     private var manualRefreshGeneration = 0L
     private var currentUserSyncJob: Job? = null
@@ -2651,7 +2653,14 @@ class MainViewModel internal constructor(
         fileRefreshJob = null
     }
 
+    private fun cancelHomeRefresh() {
+        homeRefreshGeneration += 1L
+        homeRefreshJob?.cancel()
+        homeRefreshJob = null
+    }
+
     private fun cancelExplorerRefreshes() {
+        cancelHomeRefresh()
         cancelFileRequest()
         trashRefreshGeneration += 1L
         trashRefreshJob?.cancel()
@@ -2661,14 +2670,17 @@ class MainViewModel internal constructor(
     private fun refreshHome(forceLoading: Boolean) {
         val session = authenticatedSession() ?: return
 
-        viewModelScope.launch {
+        cancelHomeRefresh()
+        val generation = homeRefreshGeneration
+        fun isCurrent() = generation == homeRefreshGeneration && session.isCurrent()
+        homeRefreshJob = viewModelScope.launch {
             if (forceLoading) {
                 _uiState.update { state ->
                     state.copy(home = state.home.copy(loading = true, error = null))
                 }
             }
 
-            runCatching {
+            try {
                 val overview = repository.fetchDriveOverview(session.baseUrl, session.token)
                 val history = repository.fetchUsageHistory(session.baseUrl, session.token)
                 val recentNodes = repository.fetchStorageNodes(
@@ -2682,8 +2694,7 @@ class MainViewModel internal constructor(
                     sortDirection = "desc",
                     recursive = true,
                 ).items
-                Triple(overview, history, recentNodes)
-            }.onSuccess { (overview, history, recentNodes) ->
+                if (!isCurrent()) return@launch
                 _uiState.update { state ->
                     state.copy(
                         home = state.home.copy(
@@ -2695,11 +2706,16 @@ class MainViewModel internal constructor(
                         ),
                     )
                 }
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (!isCurrent()) return@launch
                 _uiState.update { state ->
                     state.copy(home = state.home.copy(loading = false, error = error.readableMessage()))
                 }
                 handleError(error, emitUserMessage = false)
+            } finally {
+                if (generation == homeRefreshGeneration) homeRefreshJob = null
             }
         }
     }
