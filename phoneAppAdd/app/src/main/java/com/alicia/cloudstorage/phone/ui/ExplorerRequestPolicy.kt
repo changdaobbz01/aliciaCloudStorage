@@ -18,6 +18,7 @@ internal data class FileQueryIdentity(
     val searchScope: FileSearchScope,
     val filter: StorageNodeFilter,
     val category: StorageFileCategory?,
+    val sortMode: FileSortMode,
 ) {
     val isGlobalFileSearch get() = category == null && searchScope == FileSearchScope.GLOBAL
     val parentId get() = if (category != null || isGlobalFileSearch) null else folderId
@@ -33,6 +34,7 @@ internal data class CachedDirectory(val items: List<StorageNode>, val nextPage: 
 internal data class TrashQueryIdentity(
     val keyword: String,
     val filter: StorageNodeFilter,
+    val sortMode: FileSortMode,
 )
 
 internal fun ExplorerUiState.fileQueryIdentity(): FileQueryIdentity =
@@ -42,12 +44,14 @@ internal fun ExplorerUiState.fileQueryIdentity(): FileQueryIdentity =
         searchScope = searchScope,
         filter = filter,
         category = category,
+        sortMode = sortMode,
     )
 
 internal fun ExplorerUiState.trashQueryIdentity(): TrashQueryIdentity =
     TrashQueryIdentity(
         keyword = submittedKeyword,
         filter = filter,
+        sortMode = sortMode,
     )
 
 internal fun ExplorerUiState.startSearch(word: String): ExplorerUiState = copy(
@@ -107,3 +111,13 @@ internal fun ExplorerUiState.withFilePage(page: StorageNodePage): ExplorerUiStat
         highlightedNodeId = highlightedNodeId?.takeIf { it in visibleIds },
     )
 }
+
+internal fun ExplorerUiState.restartQuery(): ExplorerUiState = copy(
+    loading = true,
+    error = null,
+    items = emptyList(),
+    hasLoadedFolder = false,
+    paging = DirectoryPaging(),
+    selectedNodeIds = emptySet(),
+    highlightedNodeId = null,
+)

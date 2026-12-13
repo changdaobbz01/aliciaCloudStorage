@@ -129,6 +129,7 @@ internal fun FilesScreen(
     onSearch: () -> Unit,
     onClearSearch: () -> Unit,
     onApplyFilter: (FileFilterSelection) -> Unit,
+    onApplySort: (FileSortMode) -> Unit,
     onCrumb: (Int) -> Unit,
     onNodeClick: (StorageNode) -> Unit,
     onNodeLongPress: (StorageNode) -> Unit,
@@ -156,12 +157,7 @@ internal fun FilesScreen(
     }
     var filterSheetOpen by rememberSaveable(trashMode) { mutableStateOf(false) }
     var sortSheetOpen by rememberSaveable(trashMode) { mutableStateOf(false) }
-    var localSortMode by rememberSaveable(trashMode, explorer.category) {
-        mutableStateOf(FileLocalSortMode.ORIGINAL)
-    }
-    val displayedItems = remember(explorer.items, localSortMode) {
-        sortStorageNodesLocally(explorer.items, localSortMode)
-    }
+    val displayedItems = explorer.items
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -210,7 +206,7 @@ internal fun FilesScreen(
 
             FileSortViewRow(
                 gridMode = gridMode,
-                sortMode = localSortMode,
+                sortMode = explorer.sortMode,
                 filterActive = FileFilterSelection(explorer.category, explorer.filter).isActive(trashMode),
                 onGridMode = { gridMode = it },
                 onSort = { sortSheetOpen = true },
@@ -320,10 +316,10 @@ internal fun FilesScreen(
 
     if (sortSheetOpen) {
         FileSortSheet(
-            selectedMode = localSortMode,
+            selectedMode = explorer.sortMode,
             onDismiss = { sortSheetOpen = false },
             onApply = { mode ->
-                localSortMode = mode
+                onApplySort(mode)
                 sortSheetOpen = false
             },
         )
@@ -526,7 +522,7 @@ internal fun FilesSearchField(
 @Composable
 private fun FileSortViewRow(
     gridMode: Boolean,
-    sortMode: FileLocalSortMode,
+    sortMode: FileSortMode,
     filterActive: Boolean,
     onGridMode: (Boolean) -> Unit,
     onSort: () -> Unit,
@@ -580,9 +576,9 @@ private fun FileSortViewRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FileSortSheet(
-    selectedMode: FileLocalSortMode,
+    selectedMode: FileSortMode,
     onDismiss: () -> Unit,
-    onApply: (FileLocalSortMode) -> Unit,
+    onApply: (FileSortMode) -> Unit,
 ) {
     var draftMode by rememberSaveable { mutableStateOf(selectedMode) }
     val directionOptions = fileSortDirectionOptions(draftMode.criterion)
@@ -652,7 +648,7 @@ private fun FileSortSheet(
             ) {
                 FilterFooterButton(
                     label = "重置",
-                    onClick = { draftMode = FileLocalSortMode.ORIGINAL },
+                    onClick = { draftMode = FileSortMode.ORIGINAL },
                     primary = false,
                     modifier = Modifier.weight(1f),
                 )

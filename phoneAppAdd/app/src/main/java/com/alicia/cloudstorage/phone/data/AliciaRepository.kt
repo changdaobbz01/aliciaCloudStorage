@@ -248,6 +248,8 @@ class AliciaRepository(
         token: String,
         keyword: String,
         filter: StorageNodeFilter,
+        sortBy: String = "deletedAt",
+        sortDirection: String = "desc",
     ): StorageNodePage =
         serviceFactory.serviceFor(baseUrl)
             .fetchTrashNodes(
@@ -256,8 +258,8 @@ class AliciaRepository(
                 type = filter.takeUnless { it == StorageNodeFilter.ALL }?.name,
                 page = 1,
                 size = 100,
-                sortBy = "deletedAt",
-                sortDirection = "desc",
+                sortBy = sortBy,
+                sortDirection = sortDirection,
             )
             .requireBody(fallback = "加载回收站失败。")
 

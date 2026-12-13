@@ -400,6 +400,7 @@ class PrototypeComparisonTest {
             onSearch = {},
             onClearSearch = {},
             onApplyFilter = {},
+            onApplySort = {},
             onCrumb = {},
             onNodeClick = {},
             onNodeLongPress = {},

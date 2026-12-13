@@ -1,0 +1,191 @@
+package com.alicia.cloudstorage.phone.ui
+
+import android.content.ComponentName
+import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alicia.cloudstorage.phone.data.StorageFileCategory
+import com.alicia.cloudstorage.phone.data.StorageNodeFilter
+import org.junit.FixMethodOrder
+import org.junit.runners.MethodSorters
+import com.alicia.cloudstorage.phone.data.AppTab
+import com.alicia.cloudstorage.phone.data.AliciaRepository
+import com.alicia.cloudstorage.phone.data.SessionStore
+import com.alicia.cloudstorage.phone.data.TransferHistoryStore
+import java.net.URL
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestName
+
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class QueryPagingDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val testName = TestName()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val base = "http://127.0.0.1:18789"
+    private lateinit var host: ComponentActivity
+    private lateinit var model: MainViewModel
+    private lateinit var fixture: JSONObject
+    private val directoryA get() = fixture.getLong("a")
+    private val directoryB get() = fixture.getLong("b")
+    private val files get() = model.uiState.value.files
+    private val trash get() = model.uiState.value.trash
+    private val visibleIds get() = files.items.map { it.id }
+    private val list = SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+
+    private fun JSONArray.ids() = (0 until length()).map(::getLong)
+    private fun lab(action: String) = JSONObject(URL("$base/lab/$action").readText())
+
+    private fun shell(command: String) {
+        val fd = instrumentation.uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+
+    @Before fun start() {
+        require(context.packageName == "com.alicia.cloudstorage.phone.querypagecheck")
+        fixture = lab("fixture")
+        val store = SessionStore(context)
+        runBlocking { store.saveSession("isolated-device", "isolated-refresh", base) }
+        val monitor = instrumentation.addMonitor(ComponentActivity::class.java.name, null, false)
+        try {
+            val target = ComponentName(context, ComponentActivity::class.java)
+            shell("am start -W -n " + target.flattenToString())
+            host = instrumentation.waitForMonitorWithTimeout(monitor, 8000) as ComponentActivity
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        val width = if (testName.methodName == "narrowGridCanReachLastResult") 340 else 360
+        instrumentation.runOnMainSync {
+            model = MainViewModel(AliciaRepository(), store, TransferHistoryStore.create(context), base, context)
+            val config = Configuration(context.resources.configuration).apply { screenWidthDp = width }
+            host.setContent {
+                CompositionLocalProvider(LocalConfiguration provides config) {
+                    AliciaCloudTheme {
+                        Box(Modifier.widthIn(max = width.dp)) { AliciaCloudApp(viewModel = model) }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(20000) { !model.uiState.value.isBooting && model.uiState.value.authToken == "isolated-device" }
+        instrumentation.runOnMainSync { model.selectTab(AppTab.FILES) }
+        awaitFiles(listOf(directoryA, directoryB))
+    }
+
+    @After fun stop() {
+        instrumentation.runOnMainSync {
+            if (::model.isInitialized) model.viewModelScope.cancel()
+            if (::host.isInitialized) host.finish()
+        }
+    }
+
+    private fun awaitFiles(ids: List<Long>) {
+        compose.waitUntil(20000) { !files.loading && !files.paging.loading && visibleIds == ids }
+        assertNull(files.error)
+        assertNull(files.paging.error)
+    }
+
+    private fun expected(dataset: String, mode: FileSortMode): List<Long> {
+        val sort = mode.serverSort(dataset.startsWith("trash"))
+        return fixture.getJSONObject("orders").getJSONObject(dataset).getJSONArray("${sort.field}:${sort.direction}").ids()
+    }
+
+    private fun mode(name: String) { lab("mode/$name") }
+    private fun onMain(action: () -> Unit) = instrumentation.runOnMainSync(action)
+    private fun openFiles() {
+        onMain { model.openNode(files.items.first { it.id == directoryA }) }
+        awaitFiles(expected("files", FileSortMode.ORIGINAL).take(100))
+    }
+    private fun more() {
+        compose.onNode(list).performScrollToIndex(visibleIds.size)
+        compose.onNodeWithText(if (files.paging.error == null) "加载更多" else "重试加载").performSemanticsAction(SemanticsActions.OnClick)
+    }
+    private fun sorted(mode: FileSortMode) {
+        onMain { model.applyFileSort(false, mode) }
+        awaitFiles(expected("files", mode).take(100))
+    }
+    private fun verifyThreePages(dataset: String, sort: FileSortMode) {
+        val ids = expected(dataset, sort)
+        awaitFiles(ids.take(100))
+        more(); awaitFiles(ids.take(200))
+        more(); awaitFiles(ids)
+        assertNull(files.paging.nextPage)
+        assertEquals(205, visibleIds.toSet().size)
+        val q = sort.serverSort()
+        val requests = trace().filter { it.getString("endpoint") == "/api/storage/nodes" && it.getLong("folder") == directoryA &&
+            it.getString("sortBy") == q.field && it.getString("sortDirection") == q.direction && it.getString("result") == "ok" }
+        assertEquals(listOf(100, 100, 5), requests.takeLast(3).map { it.getJSONArray("ids").length() })
+        assertEquals(ids.chunked(100), requests.takeLast(3).map { it.getJSONArray("ids").ids() })
+    }
+    private fun trace(): List<JSONObject> {
+        val rows = lab("status").getJSONArray("trace")
+        return (0 until rows.length()).map(rows::getJSONObject)
+    }
+
+    @Test fun aServerSortsAll205RowsAcrossPages() {
+        openFiles()
+        for (sort in FileSortMode.entries) {
+            mode("sort-${sort.name}")
+            if (sort == files.sortMode) onMain { model.refreshCurrentTab() } else sorted(sort)
+            verifyThreePages("files", sort)
+        }
+    }
+
+    @Test fun bSortSheetRequestsTheSelectedServerOrder() {
+        openFiles(); mode("sort-sheet")
+        compose.onNodeWithText("综合排序").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("大小").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("确定").performSemanticsAction(SemanticsActions.OnClick)
+        awaitFiles(expected("files", FileSortMode.SIZE_DESC).take(100))
+        assertEquals(FileSortMode.SIZE_DESC, files.sortMode)
+        compose.onNodeWithText("大小降序").assertExists()
+        verifyThreePages("files", FileSortMode.SIZE_DESC)
+    }
+
+    @Test fun cSortChangeRejectsHeldOldPageAndClearsSelection() {
+        openFiles(); mode("late-sort")
+        onMain { model.toggleNodeSelection(false, visibleIds.first()) }
+        more(); compose.waitUntil(10000) { lab("status").getBoolean("waiting") }
+        sorted(FileSortMode.SIZE_DESC)
+        assertTrue(files.selectedNodeIds.isEmpty())
+        lab("release"); compose.waitUntil(10000) { lab("status").getBoolean("delivered") }
+        assertEquals(expected("files", FileSortMode.SIZE_DESC).take(100), visibleIds)
+        more(); awaitFiles(expected("files", FileSortMode.SIZE_DESC).take(200))
+    }
+
+    @Test fun dClearingSearchAndReturningToFolderKeepsServerSort() {
+        openFiles(); sorted(FileSortMode.UPDATED_DESC); mode("sort-cache")
+        onMain { model.updateFileKeyword("sample-0"); model.submitFileSearch() }
+        compose.waitUntil(15000) { !files.loading && files.submittedKeyword == "sample-0" }
+        onMain { model.clearFileSearch() }
+        awaitFiles(expected("files", FileSortMode.UPDATED_DESC).take(100))
+        onMain { model.jumpToCrumb(0) }
+        awaitFiles(listOf(directoryB, directoryA))
+        onMain { model.openNode(files.items.first { it.id == directoryA }) }
+        awaitFiles(expected("files", FileSortMode.UPDATED_DESC).take(100))
+        assertEquals(FileSortMode.UPDATED_DESC, files.sortMode)
+    }
+}

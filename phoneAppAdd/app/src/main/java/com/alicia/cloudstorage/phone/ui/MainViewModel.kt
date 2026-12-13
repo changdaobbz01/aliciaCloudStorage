@@ -186,6 +186,7 @@ data class ExplorerUiState(
     val items: List<StorageNode> = emptyList(),
     val hasLoadedFolder: Boolean = false,
     val paging: DirectoryPaging = DirectoryPaging(),
+    val sortMode: FileSortMode = FileSortMode.ORIGINAL,
     val keyword: String = "",
     val submittedKeyword: String = "",
     val searchScope: FileSearchScope = FileSearchScope.CURRENT_FOLDER,
@@ -842,6 +843,18 @@ class MainViewModel internal constructor(
         }
         fileDirectoryCache.clear()
         refreshFiles(forceLoading = true)
+    }
+
+    internal fun applyFileSort(isTrashMode: Boolean, mode: FileSortMode) {
+        val current = if (isTrashMode) uiState.value.trash else uiState.value.files
+        if (current.sortMode == mode) return
+        updateExplorerState(isTrashMode) { it.copy(sortMode = mode).restartQuery() }
+        if (isTrashMode) {
+            refreshTrash(forceLoading = true)
+        } else {
+            fileDirectoryCache.clear()
+            refreshFiles(forceLoading = true)
+        }
     }
 
     fun applyTrashFilter(filter: StorageNodeFilter) {
@@ -3441,9 +3454,15 @@ class MainViewModel internal constructor(
                     recursive = query.recursive,
                     category = query.category,
                     page = pageNumber,
+                    sortBy = query.sortMode.serverSort().field,
+                    sortDirection = query.sortMode.serverSort().direction,
                 )
                 if (!isCurrent()) return@launch
                 check(page.page == pageNumber) { "返回的文件列表页码不匹配，请重试。" }
+                check(page.sortBy == query.sortMode.serverSort().field &&
+                    page.sortDirection.equals(query.sortMode.serverSort().direction, ignoreCase = true)) {
+                    "返回的文件排序不匹配，请重试。"
+                }
                 val updated = _uiState.updateAndGet { state ->
                     state.copy(files = state.files.withFilePage(page))
                 }.files
@@ -3485,6 +3504,8 @@ class MainViewModel internal constructor(
                     token = session.token,
                     keyword = trash.submittedKeyword,
                     filter = trash.filter,
+                    sortBy = trash.sortMode.serverSort(trashMode = true).field,
+                    sortDirection = trash.sortMode.serverSort(trashMode = true).direction,
                 )
                 if (generation != trashRefreshGeneration || !session.isCurrent() || uiState.value.trash.trashQueryIdentity() != trash.trashQueryIdentity()) {
                     return@launch

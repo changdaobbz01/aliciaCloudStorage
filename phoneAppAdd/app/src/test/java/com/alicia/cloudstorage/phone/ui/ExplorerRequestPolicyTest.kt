@@ -139,6 +139,28 @@ class ExplorerRequestPolicyTest {
         assertFalse(category.supportsPaging)
     }
 
+    @Test fun `sorting invalidates file and trash identities but not unsubmitted input`() {
+        val original = ExplorerUiState(submittedKeyword = "report")
+        val sorted = original.copy(sortMode = FileSortMode.SIZE_DESC)
+        assertNotEquals(original.fileQueryIdentity(), sorted.fileQueryIdentity())
+        assertNotEquals(original.trashQueryIdentity(), sorted.trashQueryIdentity())
+        assertEquals(sorted.fileQueryIdentity(), sorted.copy(keyword = "draft").fileQueryIdentity())
+    }
+
+    @Test fun `starting a new query clears old page and selection while keeping query conditions`() {
+        val state = ExplorerUiState(submittedKeyword = "report", filter = StorageNodeFilter.FILE,
+            sortMode = FileSortMode.SIZE_DESC).withFilePage(page(1, 12, 11))
+            .copy(selectedNodeIds = setOf(12L), highlightedNodeId = 11L)
+        val next = state.restartQuery()
+        assertEquals(state.fileQueryIdentity(), next.fileQueryIdentity())
+        assertTrue(next.loading)
+        assertTrue(next.items.isEmpty())
+        assertTrue(next.selectedNodeIds.isEmpty())
+        assertEquals(null, next.highlightedNodeId)
+        assertEquals(DirectoryPaging(), next.paging)
+        assertFalse(next.hasLoadedFolder)
+    }
+
     private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(
         items = ids.map { id ->
             StorageNode(id, 7L, "file-$id", StorageNodeType.FILE, 0L, null, null, "", null)
