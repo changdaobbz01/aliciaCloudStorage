@@ -2,6 +2,9 @@ package com.alicia.cloudstorage.identity;
 
 import com.alicia.cloudstorage.identity.dto.AdminCreateIdentityUserRequest;
 import com.alicia.cloudstorage.identity.entity.IdentityUser;
+import com.alicia.cloudstorage.identity.entity.IdentityUserRole;
+import com.alicia.cloudstorage.identity.repository.IdentityUserRepository;
+import java.util.concurrent.ConcurrentHashMap;
 import com.alicia.cloudstorage.identity.service.IdentityUserCreationService;
 import java.nio.file.*;
 import java.util.*;
@@ -46,8 +49,10 @@ class IdentityAccountLabTest {
     @RestController
     static class Control {
         private final IdentityUserCreationService creation;
+        private final IdentityUserRepository users;
+        private final Set<Long> seeded=ConcurrentHashMap.newKeySet();
         private final AtomicLong sequence=new AtomicLong();
-        Control(IdentityUserCreationService creation){this.creation=creation;}
+        Control(IdentityUserCreationService creation,IdentityUserRepository users){this.creation=creation;this.users=users;}
         @PostMapping("/lab/seed")
         Map<String,Object> seed(){
             long n=sequence.incrementAndGet();
@@ -60,9 +65,17 @@ class IdentityAccountLabTest {
                     ?creation.createBootstrapAdmin(phone,"LabFixture123!",titles[i],null)
                     :creation.createAdminManagedUser(new AdminCreateIdentityUserRequest(phone,null,titles[i],null,"LabFixture123!","USER"));
                 result.put(names[i],Map.of("id",user.getId(),"identifier",phone,"nickname",user.getNickname()));
+                seeded.add(user.getId());
             }
             result.put("sequence",n);
             return result;
+        }
+        @PostMapping("/lab/demote/{userId}")
+        Map<String,Object> demote(@PathVariable Long userId){
+            if(!seeded.contains(userId))throw new IllegalArgumentException("Only disposable seeded users may be changed");
+            var user=users.findById(userId).orElseThrow();
+            user.setRole(IdentityUserRole.USER);users.save(user);
+            return Map.of("id",userId,"role","USER");
         }
     }
 }

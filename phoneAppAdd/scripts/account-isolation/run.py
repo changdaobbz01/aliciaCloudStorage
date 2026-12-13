@@ -9,7 +9,9 @@ import device_helpers as h
 LAB=Path(os.environ['ALICIA_ACCOUNT_LAB']).resolve()
 label=sys.argv[1];suite=sys.argv[2];mode_arg=sys.argv[3] if len(sys.argv)>3 else 'both'
 assert re.fullmatch(r'[a-zA-Z0-9_-]+',label)
-cases={'before':('BeforeAccountIsolationReproductionTest',6),'profile':('ProfileIsolationTest',12),'password':('PasswordIsolationTest',10)}
+cases={'before':('BeforeAccountIsolationReproductionTest',6),'profile':('ProfileIsolationTest',12),'password':('PasswordIsolationTest',10),'admin':('AdminIsolationTest',16),'admin-ui':('AdminIsolationTest#actualDialogsKeepBusyBackAndReopenAfterCompletion',1)}
+cases['all']=('ProfileIsolationTest,PasswordIsolationTest,AdminIsolationTest',38)
+cases['list-repro']=('AdminIsolationTest#preMutationListCannotReplaceCommittedCreateOrQuota',1)
 klass,count=cases[suite]
 original={kind:re.search('Override '+kind+r': (\S+)',h.device('shell','wm',kind),re.I) for kind in ['size','density']}
 installed=[];h.results={}
@@ -23,9 +25,12 @@ try:
         if mode_arg not in [mode,'both']:continue
         h.device('shell','wm','size',size);h.device('shell','wm','density','480');time.sleep(1)
         name=f'{label}-{suite}-{mode}'
+        # Keep each viewport's raw evidence separate, including states Android cannot capture.
+        h.device('shell',f'run-as {h.PACKAGE} sh -c "rm -f cache/account-isolation-evidence/*.png cache/account-isolation-evidence/*.txt"')
         try:
             try:
-                h.instrument(name,'com.alicia.cloudstorage.phone.ui.'+klass,count,['-e','accountIsolation','true','-e','asyncWidth','410' if mode=='normal' else '320'])
+                class_names=','.join('com.alicia.cloudstorage.phone.ui.'+part for part in klass.split(','))
+                h.instrument(name,class_names,count,['-e','accountIsolation','true','-e','asyncWidth','410' if mode=='normal' else '320'])
                 if suite=='before':raise AssertionError('Expected the original source to fail all isolation assertions')
             except RuntimeError:
                 if suite!='before':raise
@@ -36,7 +41,7 @@ try:
         finally:
             dest=LAB/(name+'-evidence');dest.mkdir(exist_ok=True)
             for filename in h.device('shell','run-as',h.PACKAGE,'ls','cache/account-isolation-evidence').splitlines():
-                if not filename.startswith(klass) or not filename.endswith(('.png','.txt')):continue
+                if not any(filename.startswith(part.split('#')[0]) for part in klass.split(',')) or not filename.endswith(('.png','.txt')):continue
                 with (dest/filename).open('wb') as out:subprocess.run(h.ADB+['exec-out','run-as',h.PACKAGE,'cat','cache/account-isolation-evidence/'+filename],stdout=out,check=True)
 finally:
     for kind,match in original.items():h.device('shell','wm',kind,match.group(1) if match else 'reset')
@@ -44,5 +49,6 @@ finally:
         for port in [18965,18966]:h.device('reverse','--remove',f'tcp:{port}')
     for package in reversed(installed):subprocess.run(h.ADB+['uninstall',package],timeout=50,check=False)
     h.device('shell','rm','-f','/data/local/tmp/alicia-async-isolation-install.xml')
-    h.device('shell','am','start','-W','-n','com.alicia.cloudstorage.phone.accountisolationpreview/com.alicia.cloudstorage.phone.MainActivity')
+    if 'package:com.alicia.cloudstorage.phone.accountisolationpreview' in h.device('shell','pm','list','packages').splitlines():
+        h.device('shell','am','start','-W','-n','com.alicia.cloudstorage.phone.accountisolationpreview/com.alicia.cloudstorage.phone.MainActivity')
     (LAB/f'{label}-{suite}-{mode_arg}-results.json').write_text(json.dumps(h.results,indent=2)+'\n',encoding='utf8')

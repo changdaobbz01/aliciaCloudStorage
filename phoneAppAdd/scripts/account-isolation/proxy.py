@@ -37,8 +37,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         query={k:v[-1] for k,v in urllib.parse.parse_qs(parsed.query).items()}
         data=self.rfile.read(int(self.headers.get('Content-Length',0)))
         actor=actor_of(self.headers.get('Authorization',''))
-        if path=='/lab/seed':
-            code,body,headers=forward(18962,'POST','/lab/seed',b'',{})
+        if path in ['/lab/seed','/lab/demote']:
+            target='/lab/seed' if path=='/lab/seed' else '/lab/demote/'+str(int(query['id']))
+            code,body,headers=forward(18962,'POST',target,b'',{})
             self.answer(code,body,headers);return
         if path.startswith('/lab/'):
             action=path.rsplit('/',1)[-1]

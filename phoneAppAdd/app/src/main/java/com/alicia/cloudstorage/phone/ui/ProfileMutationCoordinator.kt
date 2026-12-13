@@ -20,6 +20,7 @@ internal class ProfileMutationCoordinator(
     private val authenticatedSession: () -> AuthSession?,
     private val isSessionCurrent: (AuthSession) -> Boolean,
     private val cancelUserSync: () -> Unit,
+    private val beforeUserUpdate: (User) -> Unit,
     private val emitMessage: (String) -> Unit,
     private val handleError: (Throwable) -> Unit,
 ) {
@@ -92,6 +93,7 @@ internal class ProfileMutationCoordinator(
                 }
                 if (!current(request)) return@launch
                 active = null
+                beforeUserUpdate(updated)
                 state.update { value ->
                     value.copy(isUpdatingProfile = false, isUpdatingAvatar = false, currentUser = updated,
                         team = if (avatar) value.team else value.team.copy(users = value.team.users.map { if (it.id == updated.id) updated else it }))

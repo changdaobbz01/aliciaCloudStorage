@@ -157,13 +157,21 @@ class MainViewModel internal constructor(
     private val profileMutationCoordinator = ProfileMutationCoordinator(
         context = appContext, repository = repository, scope = viewModelScope, state = _uiState,
         authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
-        cancelUserSync = ::cancelCurrentUserSync, emitMessage = ::emitMessage, handleError = { handleError(it) },
+        cancelUserSync = ::cancelCurrentUserSync, beforeUserUpdate = ::revokeAdminAccessIfNeeded,
+        emitMessage = ::emitMessage, handleError = { handleError(it) },
     )
 
     private val passwordChangeCoordinator = PasswordChangeCoordinator(
         repository = repository, scope = viewModelScope, state = _uiState,
         authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
         complete = ::completePasswordChange, emitMessage = ::emitMessage, handleError = { handleError(it) },
+    )
+
+    private val adminOperationsCoordinator = AdminOperationsCoordinator(
+        repository = repository, scope = viewModelScope, state = _uiState,
+        authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
+        parseQuota = ::parseQuotaGbToBytes, emitMessage = ::emitMessage,
+        handleError = { error, show -> handleError(error, emitUserMessage = show) },
     )
 
     init {
@@ -208,6 +216,7 @@ class MainViewModel internal constructor(
     }
 
     fun selectTab(tab: AppTab) {
+        if ((uiState.value.selectedTab == AppTab.ME || uiState.value.selectedTab == AppTab.TEAM) && tab != uiState.value.selectedTab) adminOperationsCoordinator.leaveDirectory()
         if (uiState.value.selectedTab == AppTab.ME && tab != AppTab.ME) profileMutationCoordinator.invalidateInteraction()
         _uiState.update { state -> state.copy(selectedTab = tab) }
 
@@ -395,6 +404,7 @@ class MainViewModel internal constructor(
         shareManagementCoordinator.invalidate()
         profileMutationCoordinator.invalidate()
         passwordChangeCoordinator.invalidate()
+        adminOperationsCoordinator.invalidate()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -1018,165 +1028,22 @@ class MainViewModel internal constructor(
         moveTargetJob = null
     }
 
-    fun createUser(
-        phoneNumber: String,
-        nickname: String,
-        password: String,
-        role: UserRole,
-        quotaGb: String,
-        onSuccess: () -> Unit = {},
-    ) {
-        val session = authenticatedSession() ?: return
-        val trimmedPhoneNumber = phoneNumber.trim()
-        val trimmedNickname = nickname.trim()
-        val trimmedPassword = password.trim()
+    fun createUser(phoneNumber: String, nickname: String, password: String, role: UserRole, quotaGb: String, onSuccess: () -> Unit = {}) =
+        adminOperationsCoordinator.createUser(phoneNumber, nickname, password, role, quotaGb, onSuccess)
 
-        if (!trimmedPhoneNumber.matches(Regex("^1\\d{10}$"))) {
-            emitMessage("请输入 11 位手机号。")
-            return
-        }
+    fun updateUserQuota(user: User, quotaGb: String, onSuccess: () -> Unit = {}) =
+        adminOperationsCoordinator.updateQuota(user, quotaGb, onSuccess)
 
-        if (trimmedNickname.isBlank()) {
-            emitMessage("请输入用户昵称。")
-            return
-        }
+    fun resetUserPassword(user: User, newPassword: String, onSuccess: () -> Unit = {}) =
+        adminOperationsCoordinator.resetPassword(user, newPassword, onSuccess)
 
-        if (trimmedPassword.isBlank()) {
-            emitMessage("请输入初始密码。")
-            return
-        }
+    internal fun beginAdminDialog(kind: AdminMutationKind) = adminOperationsCoordinator.openDialog(kind)
+    internal fun endAdminDialog(kind: AdminMutationKind, owner: Long) = adminOperationsCoordinator.closeDialog(kind, owner)
+    internal fun openAdminDirectory() = adminOperationsCoordinator.openDirectory()
+    internal fun closeAdminDirectory(owner: Long) = adminOperationsCoordinator.closeDirectory(owner)
 
-        val storageQuotaBytes = if (role == UserRole.ADMIN) {
-            null
-        } else {
-            parseQuotaGbToBytes(quotaGb) ?: return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(team = state.team.copy(isCreatingUser = true))
-            }
-
-            runCatching {
-                repository.createUser(
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    phoneNumber = trimmedPhoneNumber,
-                    nickname = trimmedNickname,
-                    password = trimmedPassword,
-                    role = role,
-                    storageQuotaBytes = storageQuotaBytes,
-                )
-            }.onSuccess { createdUser ->
-                _uiState.update { state ->
-                    state.copy(
-                        team = state.team.copy(
-                            isCreatingUser = false,
-                            users = state.team.users + createdUser,
-                        ),
-                    )
-                }
-                emitMessage("账号创建成功。")
-                onSuccess()
-            }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(isCreatingUser = false))
-                }
-                handleError(error)
-            }
-        }
-    }
-
-    fun updateUserQuota(
-        user: User,
-        quotaGb: String,
-        onSuccess: () -> Unit = {},
-    ) {
-        val session = authenticatedSession() ?: return
-        if (user.isAdmin) {
-            emitMessage("管理员账号不限制存储额度。")
-            return
-        }
-
-        val storageQuotaBytes = parseQuotaGbToBytes(quotaGb) ?: return
-
-        viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(team = state.team.copy(quotaUserId = user.id))
-            }
-
-            runCatching {
-                repository.updateUserQuota(
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    userId = user.id,
-                    storageQuotaBytes = storageQuotaBytes,
-                )
-            }.onSuccess { updatedUser ->
-                _uiState.update { state ->
-                    state.copy(
-                        currentUser = if (state.currentUser?.id == updatedUser.id) {
-                            updatedUser
-                        } else {
-                            state.currentUser
-                        },
-                        team = state.team.copy(
-                            quotaUserId = null,
-                            users = state.team.users.map { existing ->
-                                if (existing.id == updatedUser.id) updatedUser else existing
-                            },
-                        ),
-                    )
-                }
-                emitMessage("用户额度已更新。")
-                onSuccess()
-            }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(quotaUserId = null))
-                }
-                handleError(error)
-            }
-        }
-    }
-
-    fun resetUserPassword(
-        user: User,
-        newPassword: String,
-        onSuccess: () -> Unit = {},
-    ) {
-        val session = authenticatedSession() ?: return
-        val trimmedNewPassword = newPassword.trim()
-
-        if (trimmedNewPassword.isBlank()) {
-            emitMessage("请输入新密码。")
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(team = state.team.copy(passwordUserId = user.id))
-            }
-
-            runCatching {
-                repository.resetUserPassword(
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    userId = user.id,
-                    newPassword = trimmedNewPassword,
-                )
-            }.onSuccess { response ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(passwordUserId = null))
-                }
-                emitMessage(response.message.ifBlank { "用户密码已重置。" })
-                onSuccess()
-            }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(passwordUserId = null))
-                }
-                handleError(error)
-            }
-        }
+    private fun revokeAdminAccessIfNeeded(user: User) {
+        if (!user.isAdmin) adminOperationsCoordinator.revokeAccess()
     }
 
     fun uploadAvatar(uri: Uri) = profileMutationCoordinator.uploadAvatar(uri)
@@ -2585,6 +2452,7 @@ class MainViewModel internal constructor(
                 shareManagementCoordinator.invalidate()
                 profileMutationCoordinator.invalidate()
                 passwordChangeCoordinator.invalidate()
+                adminOperationsCoordinator.invalidate()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2678,6 +2546,7 @@ class MainViewModel internal constructor(
             try {
                 val currentUser = repository.fetchCurrentUser(session.baseUrl, session.token)
                 if (generation == currentUserSyncGeneration && session.isCurrent()) {
+                    revokeAdminAccessIfNeeded(currentUser)
                     _uiState.update { state -> state.copy(currentUser = currentUser) }
                 }
             } catch (error: CancellationException) {
@@ -2740,6 +2609,7 @@ class MainViewModel internal constructor(
         shareManagementCoordinator.invalidate()
         profileMutationCoordinator.invalidate()
         passwordChangeCoordinator.invalidate()
+        adminOperationsCoordinator.invalidate()
         renameRequestGeneration += 1L
         cancelMoveTargetRequest()
         cancelHomeRefresh()
@@ -2929,34 +2799,7 @@ class MainViewModel internal constructor(
         }
     }
 
-    private fun refreshTeam(forceLoading: Boolean) {
-        val session = authenticatedSession() ?: return
-        val currentUser = uiState.value.currentUser ?: return
-        if (!currentUser.isAdmin) {
-            return
-        }
-
-        viewModelScope.launch {
-            if (forceLoading) {
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(loading = true, error = null))
-                }
-            }
-
-            runCatching {
-                repository.fetchUsers(session.baseUrl, session.token)
-            }.onSuccess { users ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(loading = false, error = null, users = users))
-                }
-            }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(team = state.team.copy(loading = false, error = error.readableMessage()))
-                }
-                handleError(error, emitUserMessage = false)
-            }
-        }
-    }
+    private fun refreshTeam(forceLoading: Boolean) = adminOperationsCoordinator.refresh(forceLoading)
 
     private fun updateExplorerState(
         isTrashMode: Boolean,

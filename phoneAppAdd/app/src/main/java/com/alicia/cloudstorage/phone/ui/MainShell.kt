@@ -93,9 +93,34 @@ internal fun MainShell(
     var actionContext by remember { mutableStateOf<NodeActionContext?>(null) }
     var moveSheetOpen by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf(false) }
     var moveTargetId by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf<Long?>(null) }
-    var createUserOpen by rememberSaveable(currentUser.id, currentUser.isAdmin) { mutableStateOf(false) }
-    var quotaUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
-    var passwordUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
+    var createUserOpen by rememberSaveable(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf(false) }
+    var quotaUser by remember(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf<User?>(null) }
+    var passwordUser by remember(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf<User?>(null) }
+    var createUserOwner by remember(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf<Long?>(null) }
+    var quotaOwner by remember(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf<Long?>(null) }
+    var passwordOwner by remember(currentUser.id, uiState.baseUrl, currentUser.isAdmin) { mutableStateOf<Long?>(null) }
+    fun closeCreateUser() {
+        createUserOwner?.let { viewModel.endAdminDialog(AdminMutationKind.CREATE, it) }
+        createUserOwner = null
+        createUserOpen = false
+    }
+    fun closeQuota() {
+        quotaOwner?.let { viewModel.endAdminDialog(AdminMutationKind.QUOTA, it) }
+        quotaOwner = null
+        quotaUser = null
+    }
+    fun closePasswordReset() {
+        passwordOwner?.let { viewModel.endAdminDialog(AdminMutationKind.PASSWORD, it) }
+        passwordOwner = null
+        passwordUser = null
+    }
+    DisposableEffect(currentUser.id, uiState.baseUrl, currentUser.isAdmin) {
+        onDispose {
+            createUserOwner?.let { viewModel.endAdminDialog(AdminMutationKind.CREATE, it) }
+            quotaOwner?.let { viewModel.endAdminDialog(AdminMutationKind.QUOTA, it) }
+            passwordOwner?.let { viewModel.endAdminDialog(AdminMutationKind.PASSWORD, it) }
+        }
+    }
     var avatarSelectionOwner by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf<Long?>(null) }
     var pendingDownloadNode by remember { mutableStateOf<StorageNode?>(null) }
     var pendingArchiveNodeIds by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -382,9 +407,9 @@ internal fun MainShell(
                 team = uiState.team,
                 currentUser = currentUser,
                 onRefresh = viewModel::refreshCurrentTab,
-                onCreateUser = { createUserOpen = true },
-                onEditQuota = { quotaUser = it },
-                onResetPassword = { passwordUser = it },
+                onCreateUser = { createUserOwner = viewModel.beginAdminDialog(AdminMutationKind.CREATE); createUserOpen = true },
+                onEditQuota = { quotaOwner = viewModel.beginAdminDialog(AdminMutationKind.QUOTA); quotaUser = it },
+                onResetPassword = { passwordOwner = viewModel.beginAdminDialog(AdminMutationKind.PASSWORD); passwordUser = it },
             )
 
                 AppTab.ME -> MeScreen(
@@ -408,13 +433,15 @@ internal fun MainShell(
                 onProfileEditorClose = viewModel::endProfileEditing,
                 onPasswordEditorOpen = viewModel::beginPasswordEditing,
                 onPasswordEditorClose = viewModel::endPasswordEditing,
+                onAdminDirectoryOpen = viewModel::openAdminDirectory,
+                onAdminDirectoryClose = viewModel::closeAdminDirectory,
                 onSwitchBaseUrl = viewModel::switchBaseUrl,
                 onCheckForUpdate = viewModel::checkForAppUpdateManually,
                 onOpenUpdate = viewModel::openVersionUpdateDownload,
                 onLogout = viewModel::logout,
-                onCreateUser = { createUserOpen = true },
-                onEditQuota = { quotaUser = it },
-                onResetPassword = { passwordUser = it },
+                onCreateUser = { createUserOwner = viewModel.beginAdminDialog(AdminMutationKind.CREATE); createUserOpen = true },
+                onEditQuota = { quotaOwner = viewModel.beginAdminDialog(AdminMutationKind.QUOTA); quotaUser = it },
+                onResetPassword = { passwordOwner = viewModel.beginAdminDialog(AdminMutationKind.PASSWORD); passwordUser = it },
                 )
                 }
             }
@@ -687,10 +714,11 @@ internal fun MainShell(
     if (createUserOpen) {
         CreateUserDialog(
             creating = uiState.team.isCreatingUser,
-            onDismiss = { createUserOpen = false },
+            onDismiss = ::closeCreateUser,
             onCreate = { phone, nickname, password, role, quota ->
+                val owner = createUserOwner ?: viewModel.beginAdminDialog(AdminMutationKind.CREATE).also { createUserOwner = it }
                 viewModel.createUser(phone, nickname, password, role, quota) {
-                    createUserOpen = false
+                    if (createUserOwner == owner) closeCreateUser()
                 }
             },
         )
@@ -700,10 +728,11 @@ internal fun MainShell(
         UpdateQuotaDialog(
             user = user,
             busy = uiState.team.quotaUserId == user.id,
-            onDismiss = { quotaUser = null },
+            onDismiss = ::closeQuota,
             onSubmit = { quota ->
+                val owner = quotaOwner ?: viewModel.beginAdminDialog(AdminMutationKind.QUOTA).also { quotaOwner = it }
                 viewModel.updateUserQuota(user, quota) {
-                    quotaUser = null
+                    if (quotaOwner == owner && quotaUser?.id == user.id) closeQuota()
                 }
             },
         )
@@ -713,10 +742,11 @@ internal fun MainShell(
         ResetPasswordDialog(
             user = user,
             busy = uiState.team.passwordUserId == user.id,
-            onDismiss = { passwordUser = null },
+            onDismiss = ::closePasswordReset,
             onSubmit = { password ->
+                val owner = passwordOwner ?: viewModel.beginAdminDialog(AdminMutationKind.PASSWORD).also { passwordOwner = it }
                 viewModel.resetUserPassword(user, password) {
-                    passwordUser = null
+                    if (passwordOwner == owner && passwordUser?.id == user.id) closePasswordReset()
                 }
             },
         )

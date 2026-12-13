@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,7 @@ internal fun MeAdminPage(
 ) {
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().testTag("admin-users")
             .padding(paddingValues)
             .background(ScreenBackground),
         contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
@@ -135,7 +136,7 @@ internal fun TeamScreen(
 ) {
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().testTag("admin-users")
             .padding(paddingValues)
             .background(ScreenBackground),
         contentPadding = PaddingValues(18.dp),
@@ -205,7 +206,7 @@ private fun UserCard(
     onResetPassword: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.addCardChrome(RoundedCornerShape(22.dp)),
+        modifier = Modifier.testTag("admin-user-${user.id}").addCardChrome(RoundedCornerShape(22.dp)),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         shape = RoundedCornerShape(22.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

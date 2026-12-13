@@ -50,6 +50,8 @@ internal fun MeScreen(
     onProfileEditorClose: (Long) -> Unit = {},
     onPasswordEditorOpen: () -> Long = { 0L },
     onPasswordEditorClose: (Long) -> Unit = {},
+    onAdminDirectoryOpen: () -> Long = { 0L },
+    onAdminDirectoryClose: (Long) -> Unit = {},
 ) {
     var logoutConfirmationOpen by remember(user.id, baseUrl) { mutableStateOf(false) }
     var page by rememberSaveable(user.id, baseUrl) { mutableStateOf(MePage.MAIN) }
@@ -60,10 +62,12 @@ internal fun MeScreen(
     var profilePageGeneration by remember(user.id, baseUrl) { mutableLongStateOf(0L) }
     var passwordOwner by remember(user.id, baseUrl) { mutableStateOf<Long?>(null) }
     var passwordPageGeneration by remember(user.id, baseUrl) { mutableLongStateOf(0L) }
+    var adminOwner by remember(user.id, baseUrl) { mutableStateOf<Long?>(null) }
     DisposableEffect(user.id, baseUrl) {
         onDispose {
             profileOwner?.let(onProfileEditorClose)
             passwordOwner?.let(onPasswordEditorClose)
+            adminOwner?.let(onAdminDirectoryClose)
         }
     }
     val returnToMeMain = {
@@ -73,6 +77,8 @@ internal fun MeScreen(
         passwordPageGeneration += 1L
         passwordOwner?.let(onPasswordEditorClose)
         passwordOwner = null
+        adminOwner?.let(onAdminDirectoryClose)
+        adminOwner = null
         if (page == MePage.SECURITY) {
             oldPassword = ""
             newPassword = ""
@@ -84,7 +90,7 @@ internal fun MeScreen(
 
     LaunchedEffect(user.isAdmin) {
         if (!user.isAdmin && (page == MePage.ENVIRONMENT || page == MePage.ADMIN)) {
-            page = MePage.MAIN
+            returnToMeMain()
         }
     }
 
@@ -104,6 +110,8 @@ internal fun MeScreen(
                 passwordPageGeneration += 1L
                 passwordOwner?.let(onPasswordEditorClose)
                 passwordOwner = if (it == MePage.SECURITY) onPasswordEditorOpen() else null
+                adminOwner?.let(onAdminDirectoryClose)
+                adminOwner = if (it == MePage.ADMIN) onAdminDirectoryOpen() else null
                 page = it
             },
             onLogout = { logoutConfirmationOpen = true },
@@ -173,10 +181,10 @@ internal fun MeScreen(
             team = team,
             currentUser = user,
             onBack = returnToMeMain,
-            onRefresh = onRefresh,
-            onCreateUser = onCreateUser,
-            onEditQuota = onEditQuota,
-            onResetPassword = onResetPassword,
+            onRefresh = { if (adminOwner == null) adminOwner = onAdminDirectoryOpen(); onRefresh() },
+            onCreateUser = { if (adminOwner == null) adminOwner = onAdminDirectoryOpen(); onCreateUser() },
+            onEditQuota = { if (adminOwner == null) adminOwner = onAdminDirectoryOpen(); onEditQuota(it) },
+            onResetPassword = { if (adminOwner == null) adminOwner = onAdminDirectoryOpen(); onResetPassword(it) },
         )
     }
 
