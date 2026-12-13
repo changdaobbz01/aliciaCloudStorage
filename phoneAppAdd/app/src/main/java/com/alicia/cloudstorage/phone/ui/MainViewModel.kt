@@ -87,6 +87,10 @@ class MainViewModel internal constructor(
     private val _messages = MutableSharedFlow<String>()
     val messages = _messages.asSharedFlow()
     private val fileDirectoryCache = mutableMapOf<Long?, CachedDirectory>()
+    private var authenticatedSessionGeneration = 0L
+    private var moveTargetRequestGeneration = 0L
+    private var moveTargetJob: Job? = null
+    private var renameRequestGeneration = 0L
     private var dismissedUpdateVersionName: String? = null
     private var appUpdateCheckJob: Job? = null
     private var appUpdateDownloadJob: Job? = null
@@ -360,6 +364,7 @@ class MainViewModel internal constructor(
         invalidateShareTargetRequest()
         fileDirectoryCache.clear()
         invalidatePreviewRequest()
+        authenticatedSessionGeneration += 1L
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -733,6 +738,7 @@ class MainViewModel internal constructor(
             return
         }
 
+        renameRequestGeneration += 1L
         _uiState.update { state ->
             state.copy(
                 files = state.files.copy(
@@ -746,6 +752,7 @@ class MainViewModel internal constructor(
 
     fun dismissNodeRename() {
         if (uiState.value.files.renameSubmitting) return
+        renameRequestGeneration += 1L
         _uiState.update { state ->
             state.copy(
                 files = state.files.copy(
@@ -768,6 +775,11 @@ class MainViewModel internal constructor(
         }
         if (uiState.value.files.renameSubmitting) return
 
+        val generation = ++renameRequestGeneration
+        val query = uiState.value.files.fileQueryIdentity()
+        val selection = uiState.value.files.selectedNodeIds
+        fun isCurrent() = session.isCurrent() && generation == renameRequestGeneration &&
+            uiState.value.files.renameTarget?.id == target.id && uiState.value.files.fileQueryIdentity() == query
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
@@ -786,6 +798,11 @@ class MainViewModel internal constructor(
                     name = validation.normalizedName,
                 )
                 if (!session.isCurrent()) return@launch
+                fileDirectoryCache.clear()
+                if (!isCurrent()) {
+                    refreshHome(forceLoading = false)
+                    return@launch
+                }
 
                 _uiState.update { state ->
                     state.copy(
@@ -797,7 +814,7 @@ class MainViewModel internal constructor(
                             breadcrumbs = state.files.breadcrumbs.map { crumb ->
                                 if (crumb.id == renamedNode.id) crumb.copy(label = renamedNode.name) else crumb
                             },
-                            selectedNodeIds = emptySet(),
+                            selectedNodeIds = if (state.files.selectedNodeIds == selection) emptySet() else state.files.selectedNodeIds,
                             renameTarget = null,
                             renameSubmitting = false,
                             renameError = null,
@@ -811,11 +828,12 @@ class MainViewModel internal constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                if (!isCurrent()) return@launch
                 if (error is ApiException && error.status == 401) {
                     handleError(error)
                     return@launch
                 }
-                if (session.isCurrent()) {
+                if (isCurrent()) {
                     _uiState.update { state ->
                         state.copy(
                             files = state.files.copy(
@@ -906,7 +924,10 @@ class MainViewModel internal constructor(
     fun loadMoveTargets() {
         val session = authenticatedSession() ?: return
 
-        viewModelScope.launch {
+        cancelMoveTargetRequest()
+        val generation = moveTargetRequestGeneration
+        fun isCurrent() = generation == moveTargetRequestGeneration && session.isCurrent()
+        moveTargetJob = viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
                     files = state.files.copy(
@@ -915,10 +936,10 @@ class MainViewModel internal constructor(
                 )
             }
 
-            runCatching {
-                repository.fetchFolders(session.baseUrl, session.token)
+            try {
+                val folders = repository.fetchFolders(session.baseUrl, session.token)
                     .sortedBy { it.name.lowercase() }
-            }.onSuccess { folders ->
+                if (!isCurrent()) return@launch
                 _uiState.update { state ->
                     state.copy(
                         files = state.files.copy(
@@ -927,13 +948,29 @@ class MainViewModel internal constructor(
                         ),
                     )
                 }
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (!isCurrent()) return@launch
                 _uiState.update { state ->
                     state.copy(files = state.files.copy(moveTargetLoading = false))
                 }
                 handleError(error)
+            } finally {
+                if (generation == moveTargetRequestGeneration) moveTargetJob = null
             }
         }
+    }
+
+    fun closeMoveTargets() {
+        cancelMoveTargetRequest()
+        _uiState.update { it.copy(files = it.files.copy(moveTargetLoading = false)) }
+    }
+
+    private fun cancelMoveTargetRequest() {
+        moveTargetRequestGeneration += 1L
+        moveTargetJob?.cancel()
+        moveTargetJob = null
     }
 
     fun createUser(
@@ -2511,6 +2548,7 @@ class MainViewModel internal constructor(
                 awaitMinimumBootSplashDuration()
                 fileDirectoryCache.clear()
                 invalidatePreviewRequest()
+                authenticatedSessionGeneration += 1L
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2660,6 +2698,9 @@ class MainViewModel internal constructor(
     }
 
     private fun cancelExplorerRefreshes() {
+        authenticatedSessionGeneration += 1L
+        renameRequestGeneration += 1L
+        cancelMoveTargetRequest()
         cancelHomeRefresh()
         cancelFileRequest()
         trashRefreshGeneration += 1L
@@ -3052,12 +3093,12 @@ class MainViewModel internal constructor(
     private fun authenticatedSession(): AuthSession? {
         val state = uiState.value
         val token = state.authToken ?: return null
-        return AuthSession(token = token, refreshToken = state.refreshToken, baseUrl = state.baseUrl)
+        return AuthSession(token = token, refreshToken = state.refreshToken, baseUrl = state.baseUrl, generation = authenticatedSessionGeneration)
     }
 
     private fun AuthSession.isCurrent(): Boolean {
         val state = uiState.value
-        return state.authToken == token && state.baseUrl == baseUrl
+        return state.authToken == token && state.baseUrl == baseUrl && generation == authenticatedSessionGeneration
     }
 
     private fun normalizeBaseUrl(value: String): String {

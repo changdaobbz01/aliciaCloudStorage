@@ -91,8 +91,8 @@ internal fun MainShell(
     var pendingSystemUploadParentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var createFolderOpen by rememberSaveable { mutableStateOf(false) }
     var actionContext by remember { mutableStateOf<NodeActionContext?>(null) }
-    var moveSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var moveTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var moveSheetOpen by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf(false) }
+    var moveTargetId by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf<Long?>(null) }
     var createUserOpen by rememberSaveable(currentUser.id, currentUser.isAdmin) { mutableStateOf(false) }
     var quotaUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
     var passwordUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
@@ -110,7 +110,7 @@ internal fun MainShell(
         onAiChatVisibilityChanged(aiChatOpen)
     }
     DisposableEffect(Unit) {
-        onDispose { onAiChatVisibilityChanged(false) }
+        onDispose { onAiChatVisibilityChanged(false); viewModel.closeMoveTargets() }
     }
 
     LaunchedEffect(aiChatOpen) {
@@ -656,7 +656,7 @@ internal fun MainShell(
             explorer = uiState.files,
             selectedTargetId = moveTargetId,
             onSelect = { moveTargetId = it },
-            onDismiss = { moveSheetOpen = false },
+            onDismiss = { moveSheetOpen = false; viewModel.closeMoveTargets() },
             onMove = {
                 viewModel.moveSelectedNodes(moveTargetId) {
                     moveSheetOpen = false

@@ -21,6 +21,7 @@ if suite.startswith('repro'):
 else:cases=[('preview','PreviewIsolationTest',8),('target','ShareTargetIsolationTest',6),('save','ShareSaveIsolationTest',8)]
 if suite=='flows':cases=[('flows','IncomingShareFlowTest',6)]
 if suite=='home':cases=[('home','HomeIsolationTest',6)]
+if suite=='move-rename':cases=[('move-rename','MoveRenameIsolationTest',9)]
 try:
     assert (LAB/'ready').exists() and not (LAB/'stop').exists()
     apk=ROOT/'phoneAppAdd/app/build/outputs/apk'
