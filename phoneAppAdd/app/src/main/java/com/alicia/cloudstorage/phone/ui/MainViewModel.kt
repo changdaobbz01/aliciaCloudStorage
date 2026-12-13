@@ -2435,6 +2435,7 @@ class MainViewModel internal constructor(
 
     fun saveIncomingShareToDrive() {
         val incomingShare = uiState.value.incomingShare
+        if (incomingShare.saving) return
         val detail = incomingShare.detail ?: return
         val targetParentId = incomingShare.saveTargetParentId
         val targetFolders = incomingShare.saveTargetFolders
@@ -2458,11 +2459,15 @@ class MainViewModel internal constructor(
             return
         }
 
-        viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(incomingShare = state.incomingShare.copy(saving = true, error = null))
-            }
+        val generation = incomingShareRequestGeneration
+        fun isCurrentRequest() = generation == incomingShareRequestGeneration &&
+            session.isCurrent() && uiState.value.incomingShare.activeShareCode == detail.shareCode
+        _uiState.update { state ->
+            state.copy(incomingShare = state.incomingShare.copy(saving = true, error = null))
+        }
 
+        // A submitted copy may already have committed. Closing only detaches its UI result.
+        viewModelScope.launch {
             runCatching {
                 repository.saveShareToDrive(
                     baseUrl = session.baseUrl,
@@ -2473,6 +2478,8 @@ class MainViewModel internal constructor(
                     selectedNodeIds = saveSelection.nodeIds,
                 )
             }.onSuccess {
+                if (!isCurrentRequest()) return@onSuccess
+                invalidateShareTargetRequest()
                 _uiState.update { state ->
                     state.copy(
                         selectedTab = AppTab.FILES,
@@ -2494,6 +2501,8 @@ class MainViewModel internal constructor(
                 emitMessage(if (targetParentId == null) "已保存到你的网盘根目录。" else "已保存到选定文件夹。")
                 refreshAll(syncUser = true)
             }.onFailure { error ->
+                if (error is CancellationException) throw error
+                if (!isCurrentRequest()) return@onFailure
                 _uiState.update { state ->
                     state.copy(incomingShare = state.incomingShare.copy(saving = false))
                 }
@@ -4211,6 +4220,7 @@ class MainViewModel internal constructor(
     }
 
     override fun onCleared() {
+        incomingShareRequestGeneration += 1L
         invalidateShareTargetRequest()
         cancelExplorerRefreshes()
         appUpdateDownloadJob?.cancel()

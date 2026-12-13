@@ -17,8 +17,8 @@ h.results={}
 original={kind:re.search('Override '+kind+r': (\S+)',h.device('shell','wm',kind),re.I) for kind in ['size','density']}
 installed=[]
 if suite.startswith('repro'):
-    cases=[('preview','PreviewIsolationTest#closeIgnoresLateSuccess',1),('target','ShareTargetIsolationTest#closeReopenRejectsOldFolderSnapshot',1)]
-else:cases=[('preview','PreviewIsolationTest',8),('target','ShareTargetIsolationTest',6)]
+    cases=[('preview','PreviewIsolationTest#closeIgnoresLateSuccess',1),('target','ShareTargetIsolationTest#closeReopenRejectsOldFolderSnapshot',1),('save','ShareSaveIsolationTest#closeReopenRejectsLateSaveSuccess',1)]
+else:cases=[('preview','PreviewIsolationTest',8),('target','ShareTargetIsolationTest',6),('save','ShareSaveIsolationTest',8)]
 try:
     assert (LAB/'ready').exists() and not (LAB/'stop').exists()
     apk=ROOT/'phoneAppAdd/app/build/outputs/apk'
@@ -43,7 +43,7 @@ try:
             finally:
                 destination=LAB/(name+'-evidence')
                 destination.mkdir(exist_ok=True)
-                listing=h.device('shell','run-as',h.PACKAGE,'sh','-c',"'ls cache/async-isolation-evidence 2>/dev/null || true'")
+                listing=h.device('shell','run-as',h.PACKAGE,'ls','cache/async-isolation-evidence')
                 for filename in listing.splitlines():
                     if not filename.startswith(classes.split('#')[0]):continue
                     if filename.endswith(('.txt','.png')):

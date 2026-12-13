@@ -158,7 +158,10 @@ abstract class AsyncIsolationFixture {
     }
     @After fun finish() {
         runCatching { lab("reset") }
-        runCatching { capture("end") }
+        // A finished host may reveal another app or a system prompt. Keep its cache evidence only.
+        if (::host.isInitialized && !host.isFinishing && !host.isDestroyed) {
+            runCatching { capture("end") }
+        }
         messageJob?.cancel()
         if(::host.isInitialized)main { host.finish() }
         inst.waitForIdleSync()

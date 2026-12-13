@@ -38,6 +38,20 @@ def dialog(install=False):
 
 
 def install(path):
+    # Refuse a normal debug/release artifact before invoking adb install.
+    sdk = os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME')
+    if not sdk:
+        properties = (ROOT / 'phoneAppAdd/local.properties').read_text(encoding='utf8')
+        sdk = re.search(r'^sdk\.dir=(.+)$', properties, re.M).group(1).strip()
+        sdk = sdk.replace('\\:', ':').replace('\\\\', '\\')
+    candidates = sorted((Path(sdk) / 'build-tools').glob('*/aapt.exe' if os.name == 'nt' else '*/aapt'))
+    if not candidates:
+        raise RuntimeError('Android build-tools aapt is required to verify the isolated APK')
+    badging = subprocess.check_output([str(candidates[-1]), 'dump', 'badging', str(path)]).decode('utf8')
+    expected = PACKAGE + ('.test' if 'androidTest' in path.parts else '')
+    actual = re.search(r"^package: name='([^']+)'", badging, re.M)
+    if not actual or actual.group(1) != expected:
+        raise RuntimeError('Refusing to install an APK without the isolated application ID')
     p = subprocess.Popen(ADB + ['install', '-r', '-t', str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + 150
     try:
@@ -73,5 +87,3 @@ def pull(folder, dest):
             continue
         with (dest / name).open('wb') as out:
             subprocess.run(ADB + ['exec-out', 'run-as', PACKAGE, 'cat', 'cache/' + folder + '/' + name], stdout=out, check=True)
-
-
