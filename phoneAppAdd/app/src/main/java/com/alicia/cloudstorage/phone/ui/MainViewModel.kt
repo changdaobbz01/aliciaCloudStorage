@@ -87,6 +87,13 @@ class MainViewModel internal constructor(
     private val _messages = MutableSharedFlow<String>()
     val messages = _messages.asSharedFlow()
     private val fileDirectoryCache = mutableMapOf<Long?, CachedDirectory>()
+    private val fileMutations = mutableMapOf<FileMutationScope, FileMutationContext>()
+    private var filesViewGeneration = 0L
+    private var trashViewGeneration = 0L
+    private var filesSelectionGeneration = 0L
+    private var trashSelectionGeneration = 0L
+    private var observedFileQuery = _uiState.value.files.fileQueryIdentity()
+    private var observedTrashQuery = _uiState.value.trash.trashQueryIdentity()
     private var authenticatedSessionGeneration = 0L
     private var moveTargetRequestGeneration = 0L
     private var moveTargetJob: Job? = null
@@ -365,6 +372,7 @@ class MainViewModel internal constructor(
         fileDirectoryCache.clear()
         invalidatePreviewRequest()
         authenticatedSessionGeneration += 1L
+        fileMutations.clear()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -554,6 +562,7 @@ class MainViewModel internal constructor(
             return
         }
 
+        if (hadSubmittedSearch) invalidateFileViewOperations(false)
         val cachedItems = if (files.category == null && files.filter == StorageNodeFilter.ALL) {
             fileDirectoryCache[files.currentFolderId]
         } else {
@@ -571,6 +580,7 @@ class MainViewModel internal constructor(
         val trash = uiState.value.trash
         val hadSubmittedSearch = trash.submittedKeyword.isNotBlank()
         if (!hadSubmittedSearch && trash.keyword.isBlank()) return
+        if (hadSubmittedSearch) invalidateFileViewOperations(true)
         _uiState.update { state ->
             val cleared = state.trash.copy(keyword = "", submittedKeyword = "", selectedNodeIds = emptySet())
             state.copy(trash = if (hadSubmittedSearch) cleared.restartQuery() else cleared)
@@ -584,6 +594,7 @@ class MainViewModel internal constructor(
         if (current.category == normalized.category && current.filter == normalized.nodeFilter) {
             return
         }
+        invalidateFileViewOperations(false)
         val categoryChanged = current.category != normalized.category
         val nextSearchScope = nextFileFilterSearchScope(
             currentScope = current.searchScope,
@@ -631,6 +642,7 @@ class MainViewModel internal constructor(
     internal fun applyFileSort(isTrashMode: Boolean, mode: FileSortMode) {
         val current = if (isTrashMode) uiState.value.trash else uiState.value.files
         if (current.sortMode == mode) return
+        invalidateFileViewOperations(isTrashMode)
         updateExplorerState(isTrashMode) { it.copy(sortMode = mode).restartQuery() }
         if (isTrashMode) {
             refreshTrash(forceLoading = true)
@@ -644,6 +656,7 @@ class MainViewModel internal constructor(
         if (uiState.value.trash.filter == filter) {
             return
         }
+        invalidateFileViewOperations(true)
         _uiState.update { state -> state.copy(trash = state.trash.copy(filter = filter).restartQuery()) }
         refreshTrash(forceLoading = true)
     }
@@ -658,6 +671,7 @@ class MainViewModel internal constructor(
             clearFileSearch()
             return
         }
+        invalidateFileViewOperations(false)
         _uiState.update { state -> state.copy(files = state.files.startSearch(normalizedKeyword)) }
         refreshFiles(forceLoading = true)
     }
@@ -665,6 +679,7 @@ class MainViewModel internal constructor(
     fun submitHomeFileSearch(keyword: String) {
         val normalized = keyword.trim()
         if (normalized.isEmpty() || openShareFromSearchInput(normalized)) return
+        invalidateFileViewOperations(false)
         _uiState.update { state ->
             state.copy(
                 selectedTab = AppTab.FILES,
@@ -691,6 +706,7 @@ class MainViewModel internal constructor(
             clearTrashSearch()
             return
         }
+        invalidateFileViewOperations(true)
         _uiState.update { state ->
             state.copy(trash = state.trash.copy(submittedKeyword = normalizedKeyword).restartQuery())
         }
@@ -698,6 +714,7 @@ class MainViewModel internal constructor(
     }
 
     fun toggleNodeSelection(isTrashMode: Boolean, nodeId: Long) {
+        if (isTrashMode) trashSelectionGeneration += 1L else filesSelectionGeneration += 1L
         updateExplorerState(isTrashMode) { explorer ->
             val nextSelection = explorer.selectedNodeIds.toMutableSet().apply {
                 if (!add(nodeId)) {
@@ -712,6 +729,7 @@ class MainViewModel internal constructor(
     }
 
     fun clearNodeSelection(isTrashMode: Boolean) {
+        if (isTrashMode) trashSelectionGeneration += 1L else filesSelectionGeneration += 1L
         updateExplorerState(isTrashMode) { explorer ->
             explorer.copy(
                 selectedNodeIds = emptySet(),
@@ -721,6 +739,7 @@ class MainViewModel internal constructor(
     }
 
     fun selectAllVisibleNodes(isTrashMode: Boolean) {
+        if (isTrashMode) trashSelectionGeneration += 1L else filesSelectionGeneration += 1L
         updateExplorerState(isTrashMode) { explorer ->
             explorer.copy(
                 selectedNodeIds = explorer.items.mapTo(linkedSetOf()) { it.id },
@@ -730,6 +749,7 @@ class MainViewModel internal constructor(
     }
 
     fun beginSelectedNodeRename() {
+        observeFileMutationView(false)
         val files = uiState.value.files
         val selectedId = files.selectedNodeIds.singleOrNull()
         val target = selectedId?.let { id -> files.items.firstOrNull { node -> node.id == id } }
@@ -851,6 +871,7 @@ class MainViewModel internal constructor(
         val currentFiles = uiState.value.files
         val targetFolderId = node.parentId
         val sameFolder = currentFiles.currentFolderId == targetFolderId
+        invalidateFileViewOperations(false)
         cancelFileRequest()
         val cached = fileDirectoryCache[targetFolderId]?.takeIf { currentFiles.filter == StorageNodeFilter.ALL }
         _uiState.update { state ->
@@ -872,6 +893,7 @@ class MainViewModel internal constructor(
     fun openFolderFromAssistant(folderId: Long?, folderName: String) {
         val session = authenticatedSession() ?: return
         val files = uiState.value.files
+        invalidateFileViewOperations(false)
         cancelFileRequest()
         val cached = fileDirectoryCache[folderId]?.takeIf { files.filter == StorageNodeFilter.ALL }
         _uiState.update { state ->
@@ -1266,6 +1288,7 @@ class MainViewModel internal constructor(
             return
         }
 
+        invalidateFileViewOperations(false)
         _uiState.update { state ->
             state.copy(
                 files = state.files.browseDirectory(
@@ -1288,6 +1311,7 @@ class MainViewModel internal constructor(
         }
 
         val target = current[index]
+        invalidateFileViewOperations(false)
         cancelFileRequest()
         val cached = fileDirectoryCache[target.id]?.takeIf { uiState.value.files.filter == StorageNodeFilter.ALL }
         _uiState.update { state ->
@@ -1299,6 +1323,117 @@ class MainViewModel internal constructor(
         if (cached == null) {
             refreshFiles(forceLoading = false)
         }
+    }
+
+    private fun mutationQuery(trash: Boolean): Any =
+        if (trash) uiState.value.trash.trashQueryIdentity() else uiState.value.files.fileQueryIdentity()
+
+    private fun mutationViewGeneration(trash: Boolean): Long =
+        if (trash) trashViewGeneration else filesViewGeneration
+
+    private fun mutationSelectionGeneration(trash: Boolean): Long =
+        if (trash) trashSelectionGeneration else filesSelectionGeneration
+
+    private fun invalidateFileViewOperations(trash: Boolean) {
+        fileMutations.keys.removeAll { it.trash == trash }
+        if (trash) {
+            trashViewGeneration += 1L
+            trashSelectionGeneration += 1L
+            _uiState.update { it.copy(trash = it.trash.copy(isBatchActing = false, actionNodeId = null)) }
+        } else {
+            filesViewGeneration += 1L
+            filesSelectionGeneration += 1L
+            renameRequestGeneration += 1L
+            cancelMoveTargetRequest()
+            _uiState.update { it.copy(files = it.files.copy(
+                isCreatingFolder = false, isBatchActing = false, actionNodeId = null,
+                renameTarget = null, renameSubmitting = false, renameError = null, moveTargetLoading = false,
+            )) }
+        }
+    }
+
+    private fun observeFileMutationView(trash: Boolean) {
+        if (trash) {
+            val query = uiState.value.trash.trashQueryIdentity()
+            if (query != observedTrashQuery) {
+                invalidateFileViewOperations(true)
+                observedTrashQuery = query
+            }
+        } else {
+            val query = uiState.value.files.fileQueryIdentity()
+            if (query != observedFileQuery) {
+                invalidateFileViewOperations(false)
+                observedFileQuery = query
+            }
+        }
+    }
+
+    private fun FileMutationContext.isCurrentView(): Boolean = session.isCurrent() &&
+        viewGeneration == mutationViewGeneration(scope.trash) && query == mutationQuery(scope.trash)
+
+    private fun FileMutationContext.isCurrentInteraction(): Boolean =
+        (!scope.batch || selectionGeneration == mutationSelectionGeneration(scope.trash)) &&
+            (!pickerScoped || pickerGeneration == moveTargetRequestGeneration)
+
+    private fun beginFileMutation(
+        scope: FileMutationScope, session: AuthSession, nodeId: Long?, pickerScoped: Boolean = false,
+    ): FileMutationContext? {
+        observeFileMutationView(scope.trash)
+        val active = fileMutations[scope]
+        if (active != null && active.isCurrentView() && active.nodeId == nodeId && active.isCurrentInteraction()) return null
+        return FileMutationContext(scope, session, mutationQuery(scope.trash), mutationViewGeneration(scope.trash),
+            mutationSelectionGeneration(scope.trash), nodeId, moveTargetRequestGeneration, pickerScoped).also {
+            fileMutations[scope] = it
+        }
+    }
+
+    private fun finishFileMutationBusy(request: FileMutationContext, clearSelection: Boolean) {
+        _uiState.update { state ->
+            when (request.scope) {
+                FileMutationScope.CREATE -> state.copy(files = state.files.copy(isCreatingFolder = false))
+                FileMutationScope.FILES_BATCH -> state.copy(files = state.files.copy(isBatchActing = false,
+                    selectedNodeIds = if (clearSelection) emptySet() else state.files.selectedNodeIds))
+                FileMutationScope.TRASH_BATCH -> state.copy(trash = state.trash.copy(isBatchActing = false,
+                    selectedNodeIds = if (clearSelection) emptySet() else state.trash.selectedNodeIds))
+                FileMutationScope.FILES_ITEM -> state.copy(files = state.files.copy(actionNodeId =
+                    if (state.files.actionNodeId == request.nodeId) null else state.files.actionNodeId))
+                FileMutationScope.TRASH_ITEM -> state.copy(trash = state.trash.copy(actionNodeId =
+                    if (state.trash.actionNodeId == request.nodeId) null else state.trash.actionNodeId))
+            }
+        }
+    }
+
+    private fun completeFileMutation(
+        request: FileMutationContext, refreshFiles: Boolean, refreshTrash: Boolean, message: String,
+        onSuccess: () -> Unit = {}, callbackAfterRefresh: Boolean = false, guardPicker: Boolean = false,
+    ) {
+        if (!request.session.isCurrent()) return
+        // The server write is committed; invalidate this account's cache even after leaving its view.
+        fileDirectoryCache.clear()
+        val owned = fileMutations[request.scope] === request && request.isCurrentView()
+        if (fileMutations[request.scope] === request) fileMutations.remove(request.scope)
+        if (!owned) {
+            refreshHome(forceLoading = false)
+            return
+        }
+        val interactionCurrent = request.isCurrentInteraction() && (!guardPicker || request.pickerGeneration == moveTargetRequestGeneration)
+        finishFileMutationBusy(request, clearSelection = interactionCurrent && request.scope.batch)
+        if (!interactionCurrent) {
+            syncCurrentUser()
+            refreshHome(forceLoading = false)
+            return
+        }
+        emitMessage(message)
+        if (!callbackAfterRefresh) onSuccess()
+        refreshAfterMutation(refreshFiles, refreshTrash)
+        if (callbackAfterRefresh) onSuccess()
+    }
+
+    private fun failFileMutation(request: FileMutationContext, error: Throwable) {
+        if (fileMutations[request.scope] !== request || !request.isCurrentView()) return
+        fileMutations.remove(request.scope)
+        finishFileMutationBusy(request, clearSelection = false)
+        if (request.isCurrentInteraction()) handleError(error)
     }
 
     fun createFolder(
@@ -1313,6 +1448,9 @@ class MainViewModel internal constructor(
             return
         }
 
+        val parentId = uiState.value.files.currentFolderId
+        val request = beginFileMutation(FileMutationScope.CREATE, session, null) ?: return
+
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(files = state.files.copy(isCreatingFolder = true))
@@ -1322,21 +1460,15 @@ class MainViewModel internal constructor(
                 repository.createFolder(
                     baseUrl = session.baseUrl,
                     token = session.token,
-                    parentId = uiState.value.files.currentFolderId,
+                    parentId = parentId,
                     folderName = validation.normalizedName,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(isCreatingFolder = false))
-                }
-                emitMessage("已创建文件夹：${validation.normalizedName}")
-                refreshAfterMutation(refreshFiles = true, refreshTrash = false)
-                onSuccess()
+                completeFileMutation(request, true, false, "已创建文件夹：${validation.normalizedName}",
+                    onSuccess = onSuccess, callbackAfterRefresh = true, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(isCreatingFolder = false))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
@@ -1671,6 +1803,8 @@ class MainViewModel internal constructor(
         }
         val selectedIds = selection.nodeIds
 
+        val request = beginFileMutation(FileMutationScope.FILES_BATCH, session, null, pickerScoped = true) ?: return
+
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(files = state.files.copy(isBatchActing = true))
@@ -1684,22 +1818,11 @@ class MainViewModel internal constructor(
                     parentId = parentId,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(
-                        files = state.files.copy(
-                            isBatchActing = false,
-                            selectedNodeIds = emptySet(),
-                        ),
-                    )
-                }
-                emitMessage(if (selectedIds.size == 1) "移动成功。" else "已移动 ${selectedIds.size} 项。")
-                onSuccess()
-                refreshAfterMutation(refreshFiles = true, refreshTrash = false)
+                completeFileMutation(request, true, false, if (selectedIds.size == 1) "移动成功。" else "已移动 ${selectedIds.size} 项。",
+                    onSuccess = onSuccess, callbackAfterRefresh = false, guardPicker = true)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(isBatchActing = false))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
@@ -1714,6 +1837,8 @@ class MainViewModel internal constructor(
         }
         val selectedIds = selection.nodeIds
 
+        val request = beginFileMutation(FileMutationScope.FILES_BATCH, session, null) ?: return
+
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(files = state.files.copy(isBatchActing = true))
@@ -1726,21 +1851,11 @@ class MainViewModel internal constructor(
                     nodeIds = selectedIds,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(
-                        files = state.files.copy(
-                            isBatchActing = false,
-                            selectedNodeIds = emptySet(),
-                        ),
-                    )
-                }
-                emitMessage(if (selectedIds.size == 1) "已移入回收站。" else "已移入回收站 ${selectedIds.size} 项。")
-                refreshAfterMutation(refreshFiles = true, refreshTrash = true)
+                completeFileMutation(request, true, true, if (selectedIds.size == 1) "已移入回收站。" else "已移入回收站 ${selectedIds.size} 项。",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(isBatchActing = false))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
@@ -1755,6 +1870,8 @@ class MainViewModel internal constructor(
         }
         val selectedIds = selection.nodeIds
 
+        val request = beginFileMutation(FileMutationScope.TRASH_BATCH, session, null) ?: return
+
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(trash = state.trash.copy(isBatchActing = true))
@@ -1767,21 +1884,11 @@ class MainViewModel internal constructor(
                     nodeIds = selectedIds,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(
-                        trash = state.trash.copy(
-                            isBatchActing = false,
-                            selectedNodeIds = emptySet(),
-                        ),
-                    )
-                }
-                emitMessage(if (selectedIds.size == 1) "恢复成功。" else "已恢复 ${selectedIds.size} 项。")
-                refreshAfterMutation(refreshFiles = true, refreshTrash = true)
+                completeFileMutation(request, true, true, if (selectedIds.size == 1) "恢复成功。" else "已恢复 ${selectedIds.size} 项。",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(isBatchActing = false))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
@@ -1796,6 +1903,8 @@ class MainViewModel internal constructor(
         }
         val selectedIds = selection.nodeIds
 
+        val request = beginFileMutation(FileMutationScope.TRASH_BATCH, session, null) ?: return
+
         viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(trash = state.trash.copy(isBatchActing = true))
@@ -1808,27 +1917,19 @@ class MainViewModel internal constructor(
                     nodeIds = selectedIds,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(
-                        trash = state.trash.copy(
-                            isBatchActing = false,
-                            selectedNodeIds = emptySet(),
-                        ),
-                    )
-                }
-                emitMessage(if (selectedIds.size == 1) "已彻底删除。" else "已彻底删除 ${selectedIds.size} 项。")
-                refreshAfterMutation(refreshFiles = false, refreshTrash = true)
+                completeFileMutation(request, false, true, if (selectedIds.size == 1) "已彻底删除。" else "已彻底删除 ${selectedIds.size} 项。",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(isBatchActing = false))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
 
     fun moveNodeToTrash(node: StorageNode) {
         val session = authenticatedSession() ?: return
+
+        val request = beginFileMutation(FileMutationScope.FILES_ITEM, session, node.id) ?: return
 
         viewModelScope.launch {
             _uiState.update { state ->
@@ -1842,22 +1943,19 @@ class MainViewModel internal constructor(
                     nodeId = node.id,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(actionNodeId = null))
-                }
-                emitMessage("已移入回收站：${node.name}")
-                refreshAfterMutation(refreshFiles = true, refreshTrash = true)
+                completeFileMutation(request, true, true, "已移入回收站：${node.name}",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(files = state.files.copy(actionNodeId = null))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
 
     fun restoreNode(node: StorageNode) {
         val session = authenticatedSession() ?: return
+
+        val request = beginFileMutation(FileMutationScope.TRASH_ITEM, session, node.id) ?: return
 
         viewModelScope.launch {
             _uiState.update { state ->
@@ -1871,22 +1969,19 @@ class MainViewModel internal constructor(
                     nodeId = node.id,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(actionNodeId = null))
-                }
-                emitMessage("已恢复：${node.name}")
-                refreshAfterMutation(refreshFiles = true, refreshTrash = true)
+                completeFileMutation(request, true, true, "已恢复：${node.name}",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(actionNodeId = null))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
 
     fun permanentlyDeleteNode(node: StorageNode) {
         val session = authenticatedSession() ?: return
+
+        val request = beginFileMutation(FileMutationScope.TRASH_ITEM, session, node.id) ?: return
 
         viewModelScope.launch {
             _uiState.update { state ->
@@ -1900,16 +1995,11 @@ class MainViewModel internal constructor(
                     nodeId = node.id,
                 )
             }.onSuccess {
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(actionNodeId = null))
-                }
-                emitMessage("已彻底删除：${node.name}")
-                refreshAfterMutation(refreshFiles = false, refreshTrash = true)
+                completeFileMutation(request, false, true, "已彻底删除：${node.name}",
+                    onSuccess = {}, callbackAfterRefresh = false, guardPicker = false)
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(actionNodeId = null))
-                }
-                handleError(error)
+                if (error is CancellationException) throw error
+                failFileMutation(request, error)
             }
         }
     }
@@ -2549,6 +2639,7 @@ class MainViewModel internal constructor(
                 fileDirectoryCache.clear()
                 invalidatePreviewRequest()
                 authenticatedSessionGeneration += 1L
+                fileMutations.clear()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2699,6 +2790,7 @@ class MainViewModel internal constructor(
 
     private fun cancelExplorerRefreshes() {
         authenticatedSessionGeneration += 1L
+        fileMutations.clear()
         renameRequestGeneration += 1L
         cancelMoveTargetRequest()
         cancelHomeRefresh()
@@ -2770,6 +2862,7 @@ class MainViewModel internal constructor(
 
     private fun refreshFiles(forceLoading: Boolean, pageNumber: Int = 1) {
         val session = authenticatedSession() ?: return
+        observeFileMutationView(false)
         val files = uiState.value.files
         cancelFileRequest()
         val generation = fileRefreshGeneration
@@ -2836,6 +2929,7 @@ class MainViewModel internal constructor(
 
     private fun refreshTrash(forceLoading: Boolean, pageNumber: Int = 1) {
         val session = authenticatedSession() ?: return
+        observeFileMutationView(true)
         val query = uiState.value.trash.trashQueryIdentity()
         val generation = ++trashRefreshGeneration
         trashRefreshJob?.cancel()

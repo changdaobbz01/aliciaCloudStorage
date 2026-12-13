@@ -89,7 +89,7 @@ internal fun MainShell(
     var localUploadRootUri by remember { mutableStateOf(context.findPersistedLocalUploadRoot()) }
     var pendingSystemUploadCategory by rememberSaveable { mutableStateOf<SystemUploadCategory?>(null) }
     var pendingSystemUploadParentId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var createFolderOpen by rememberSaveable { mutableStateOf(false) }
+    var createFolderOpen by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf(false) }
     var actionContext by remember { mutableStateOf<NodeActionContext?>(null) }
     var moveSheetOpen by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf(false) }
     var moveTargetId by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf<Long?>(null) }
@@ -105,6 +105,13 @@ internal fun MainShell(
         mutableStateOf<((List<AiChatPendingAttachment>) -> Unit)?>(null)
     }
     val aiChatTransition = remember { Animatable(if (aiChatOpen) 1f else 0f) }
+
+    LaunchedEffect(uiState.files.fileQueryIdentity()) {
+        moveSheetOpen = false
+        moveTargetId = null
+        createFolderOpen = false
+        actionContext = null
+    }
 
     LaunchedEffect(aiChatOpen) {
         onAiChatVisibilityChanged(aiChatOpen)
@@ -660,6 +667,7 @@ internal fun MainShell(
             onMove = {
                 viewModel.moveSelectedNodes(moveTargetId) {
                     moveSheetOpen = false
+                    viewModel.closeMoveTargets()
                 }
             },
         )
