@@ -145,6 +145,10 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 传输列表、筛选、日期分组和任务行位于 `ui/TransferScreen.kt`。任务类型与展示状态模型位于 `ui/TransferModels.kt`，进度、大小、速度文案和操作可用性集中在 `ui/TransferPresentation.kt`。页面通过原有回调接入 `MainViewModel`，上传／下载、分片恢复、暂停和取消仍由原执行逻辑处理；账号与服务地址的历史隔离继续由 `TransferHistoryCoordinator` 管理。
 
+“我的”入口、子页导航和表单状态位于 `ui/MeScreen.kt`；主页与账号卡片位于 `ui/MeMainPage.kt`；资料、密码、空间、版本和服务信息页位于 `ui/MeSettingsPages.kt`。退出先显示二次确认，确认后调用原退出回调。密码在离开安全页或切换账号后清空，待确认的退出操作不会带到另一个账号。
+
+账号管理及旧团队入口位于 `ui/MeAdminPages.kt`，新建账号、额度、重置密码表单位于 `ui/AccountAdminDialogs.kt`。管理弹窗按当前账号和管理员权限保存状态，账号或角色变化时关闭并清空。创建账号请求显式发送服务端要求的 `inheritAdminBackground=false`，沿用移动端现有的独立账号资料设置。
+
 ## 查询排序与分页
 
 文件列表、分类、类型筛选与回收站共用每页 100 项的追加加载和失败重试，选择可以跨已加载页面保留。文件列表与搜索的名称、日期和大小排序由服务端完成，界面按返回顺序展示。排序条件进入查询状态，切换时重新加载第一页并清空旧选择；旧页响应通过查询条件和请求代次校验，目录缓存随排序切换失效。综合排序沿用各接口默认值，文件按名称升序，回收站按删除时间降序。

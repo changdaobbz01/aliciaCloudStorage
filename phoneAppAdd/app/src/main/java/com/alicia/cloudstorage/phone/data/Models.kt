@@ -139,6 +139,7 @@ data class CreateUserPayload(
     val password: String,
     val role: UserRole,
     val storageQuotaBytes: Long?,
+    val inheritAdminBackground: Boolean = false,
 )
 
 data class ResetUserPasswordPayload(
