@@ -273,6 +273,8 @@ class MainViewModel internal constructor(
     private val fileDirectoryCache = mutableMapOf<Long?, CachedDirectory>()
     private var dismissedUpdateVersionName: String? = null
     private var currentPreviewCacheFile: File? = null
+    private var previewRequestGeneration = 0L
+    private var previewJob: Job? = null
     private var lastHandledClipboardShareCode: String? = null
     private var lastHandledClipboardFingerprint: String? = null
     private var lastHandledClipboardAtMillis: Long = 0L
@@ -331,7 +333,7 @@ class MainViewModel internal constructor(
             incomingShareRequestGeneration += 1L
             sessionStore.clearToken(normalizedBaseUrl)
             fileDirectoryCache.clear()
-            clearPreviewArtifacts()
+            invalidatePreviewRequest()
             dismissedUpdateVersionName = null
             _uiState.value = AppUiState(
                 isBooting = false,
@@ -522,7 +524,7 @@ class MainViewModel internal constructor(
         sessionStore.saveSession(response.token, response.refreshToken, normalizedBaseUrl)
         val restoredTransfers = activateTransferHistory(normalizedBaseUrl, response.user.id)
         fileDirectoryCache.clear()
-        clearPreviewArtifacts()
+        invalidatePreviewRequest()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -1372,7 +1374,7 @@ class MainViewModel internal constructor(
                 incomingShareRequestGeneration += 1L
                 sessionStore.clearToken(session.baseUrl)
                 fileDirectoryCache.clear()
-                clearPreviewArtifacts()
+                invalidatePreviewRequest()
                 _uiState.value = AppUiState(
                     isBooting = false,
                     baseUrl = session.baseUrl,
@@ -2495,7 +2497,7 @@ class MainViewModel internal constructor(
             return
         }
 
-        clearPreviewArtifacts()
+        invalidatePreviewRequest()
         _uiState.update { state ->
             state.copy(
                 preview = FilePreviewState(
@@ -2507,9 +2509,13 @@ class MainViewModel internal constructor(
             )
         }
 
-        viewModelScope.launch {
-            runCatching {
-                when (previewKind) {
+        val generation = previewRequestGeneration
+        fun isCurrentRequest() = generation == previewRequestGeneration &&
+            session.isCurrent() && uiState.value.preview.visible
+        previewJob = viewModelScope.launch {
+            var ownedCacheFile: File? = null
+            try {
+                val previewState = when (previewKind) {
                     PreviewKind.TEXT -> {
                         val file = repository.downloadFileViaSignedUrl(
                             baseUrl = session.baseUrl,
@@ -2532,7 +2538,7 @@ class MainViewModel internal constructor(
                             token = session.token,
                             fileId = node.id,
                         )
-                        currentPreviewCacheFile = File(previewFile.localPath)
+                        ownedCacheFile = File(previewFile.localPath)
                         FilePreviewState(
                             visible = true,
                             loading = false,
@@ -2560,12 +2566,16 @@ class MainViewModel internal constructor(
                         )
                     }
                 }
-            }.onSuccess { previewState ->
+                if (!isCurrentRequest()) return@launch
+                currentPreviewCacheFile = ownedCacheFile
+                ownedCacheFile = null
                 _uiState.update { state ->
                     state.copy(preview = previewState)
                 }
-            }.onFailure { error ->
-                clearPreviewArtifacts()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (!isCurrentRequest()) return@launch
                 _uiState.update { state ->
                     state.copy(
                         preview = FilePreviewState(
@@ -2578,12 +2588,15 @@ class MainViewModel internal constructor(
                     )
                 }
                 handleError(error, emitUserMessage = false)
+            } finally {
+                ownedCacheFile?.delete()
+                if (generation == previewRequestGeneration) previewJob = null
             }
         }
     }
 
     fun closePreview() {
-        clearPreviewArtifacts()
+        invalidatePreviewRequest()
         _uiState.update { state -> state.copy(preview = FilePreviewState()) }
     }
 
@@ -3130,7 +3143,7 @@ class MainViewModel internal constructor(
         incomingShareRequestGeneration += 1L
         sessionStore.clearToken(baseUrl)
         fileDirectoryCache.clear()
-        clearPreviewArtifacts()
+        invalidatePreviewRequest()
         _uiState.value = AppUiState(
             isBooting = false,
             baseUrl = baseUrl,
@@ -3164,7 +3177,7 @@ class MainViewModel internal constructor(
                 val restoredTransfers = activateTransferHistory(session.baseUrl, refreshedSession.user.id)
                 awaitMinimumBootSplashDuration()
                 fileDirectoryCache.clear()
-                clearPreviewArtifacts()
+                invalidatePreviewRequest()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -3545,6 +3558,13 @@ class MainViewModel internal constructor(
     private fun clearPreviewArtifacts() {
         currentPreviewCacheFile?.takeIf(File::exists)?.delete()
         currentPreviewCacheFile = null
+    }
+
+    private fun invalidatePreviewRequest() {
+        previewRequestGeneration += 1L
+        previewJob?.cancel()
+        previewJob = null
+        clearPreviewArtifacts()
     }
 
     private fun decodePreviewText(bytes: ByteArray, contentType: String?): String {
@@ -4168,7 +4188,7 @@ class MainViewModel internal constructor(
         appUpdateDownloadJob?.cancel()
         cancelAllTransferJobs()
         transferHistoryCoordinator.close()
-        clearPreviewArtifacts()
+        invalidatePreviewRequest()
         super.onCleared()
     }
 
