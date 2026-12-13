@@ -287,6 +287,8 @@ class MainViewModel internal constructor(
     private var currentUserSyncJob: Job? = null
     private var currentUserSyncGeneration = 0L
     private var incomingShareRequestGeneration = 0L
+    private var shareTargetRequestGeneration = 0L
+    private var shareTargetJob: Job? = null
     private var fileRefreshJob: Job? = null
     private var fileRefreshGeneration = 0L
     private var trashRefreshJob: Job? = null
@@ -331,6 +333,7 @@ class MainViewModel internal constructor(
             cancelCurrentUserSync()
             cancelExplorerRefreshes()
             incomingShareRequestGeneration += 1L
+            invalidateShareTargetRequest()
             sessionStore.clearToken(normalizedBaseUrl)
             fileDirectoryCache.clear()
             invalidatePreviewRequest()
@@ -523,6 +526,7 @@ class MainViewModel internal constructor(
     ) {
         sessionStore.saveSession(response.token, response.refreshToken, normalizedBaseUrl)
         val restoredTransfers = activateTransferHistory(normalizedBaseUrl, response.user.id)
+        invalidateShareTargetRequest()
         fileDirectoryCache.clear()
         invalidatePreviewRequest()
         _uiState.update { state ->
@@ -1372,6 +1376,7 @@ class MainViewModel internal constructor(
                 cancelCurrentUserSync()
                 cancelExplorerRefreshes()
                 incomingShareRequestGeneration += 1L
+                invalidateShareTargetRequest()
                 sessionStore.clearToken(session.baseUrl)
                 fileDirectoryCache.clear()
                 invalidatePreviewRequest()
@@ -2184,6 +2189,7 @@ class MainViewModel internal constructor(
 
     fun closeIncomingShare() {
         incomingShareRequestGeneration += 1L
+        invalidateShareTargetRequest()
         val incomingShare = uiState.value.incomingShare
         if (incomingShare.source == IncomingShareSource.CLIPBOARD && !incomingShare.activeShareCode.isNullOrBlank()) {
             incomingShare.clipboardFingerprint?.let { fingerprint ->
@@ -2246,6 +2252,13 @@ class MainViewModel internal constructor(
             return
         }
 
+        invalidateShareTargetRequest()
+        val generation = shareTargetRequestGeneration
+        val shareGeneration = incomingShareRequestGeneration
+        val shareCode = incomingShare.activeShareCode
+        fun isCurrentRequest() = generation == shareTargetRequestGeneration &&
+            shareGeneration == incomingShareRequestGeneration && session.isCurrent() &&
+            uiState.value.incomingShare.let { it.activeShareCode == shareCode && it.saveTargetPickerOpen }
         _uiState.update { state ->
             state.copy(
                 incomingShare = state.incomingShare.copy(
@@ -2256,10 +2269,10 @@ class MainViewModel internal constructor(
             )
         }
 
-        viewModelScope.launch {
-            runCatching {
-                repository.fetchFolders(session.baseUrl, session.token)
-            }.onSuccess { folders ->
+        shareTargetJob = viewModelScope.launch {
+            try {
+                val folders = repository.fetchFolders(session.baseUrl, session.token)
+                if (!isCurrentRequest()) return@launch
                 _uiState.update { state ->
                     state.copy(
                         incomingShare = state.incomingShare.copy(
@@ -2268,7 +2281,10 @@ class MainViewModel internal constructor(
                         ),
                     )
                 }
-            }.onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (!isCurrentRequest()) return@launch
                 _uiState.update { state ->
                     state.copy(
                         incomingShare = state.incomingShare.copy(
@@ -2277,11 +2293,14 @@ class MainViewModel internal constructor(
                     )
                 }
                 handleError(error)
+            } finally {
+                if (generation == shareTargetRequestGeneration) shareTargetJob = null
             }
         }
     }
 
     fun closeIncomingShareSaveTargetPicker() {
+        invalidateShareTargetRequest()
         _uiState.update { state ->
             state.copy(
                 incomingShare = state.incomingShare.copy(
@@ -3141,6 +3160,7 @@ class MainViewModel internal constructor(
         cancelCurrentUserSync()
         cancelExplorerRefreshes()
         incomingShareRequestGeneration += 1L
+        invalidateShareTargetRequest()
         sessionStore.clearToken(baseUrl)
         fileDirectoryCache.clear()
         invalidatePreviewRequest()
@@ -3567,6 +3587,12 @@ class MainViewModel internal constructor(
         clearPreviewArtifacts()
     }
 
+    private fun invalidateShareTargetRequest() {
+        shareTargetRequestGeneration += 1L
+        shareTargetJob?.cancel()
+        shareTargetJob = null
+    }
+
     private fun decodePreviewText(bytes: ByteArray, contentType: String?): String {
         val charsetNames = buildList {
             detectBomCharset(bytes)?.let(::add)
@@ -3623,6 +3649,7 @@ class MainViewModel internal constructor(
         source: IncomingShareSource,
         clipboardFingerprint: String? = null,
     ) {
+        invalidateShareTargetRequest()
         val baseUrl = uiState.value.baseUrl
         val generation = ++incomingShareRequestGeneration
 
@@ -4184,6 +4211,7 @@ class MainViewModel internal constructor(
     }
 
     override fun onCleared() {
+        invalidateShareTargetRequest()
         cancelExplorerRefreshes()
         appUpdateDownloadJob?.cancel()
         cancelAllTransferJobs()

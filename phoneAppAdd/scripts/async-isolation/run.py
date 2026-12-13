@@ -17,8 +17,8 @@ h.results={}
 original={kind:re.search('Override '+kind+r': (\S+)',h.device('shell','wm',kind),re.I) for kind in ['size','density']}
 installed=[]
 if suite.startswith('repro'):
-    cases=[('preview','PreviewIsolationTest#closeIgnoresLateSuccess',1)]
-else:cases=[('preview','PreviewIsolationTest',8)]
+    cases=[('preview','PreviewIsolationTest#closeIgnoresLateSuccess',1),('target','ShareTargetIsolationTest#closeReopenRejectsOldFolderSnapshot',1)]
+else:cases=[('preview','PreviewIsolationTest',8),('target','ShareTargetIsolationTest',6)]
 try:
     assert (LAB/'ready').exists() and not (LAB/'stop').exists()
     apk=ROOT/'phoneAppAdd/app/build/outputs/apk'
