@@ -139,7 +139,13 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 ## 界面模块
 
-`ui/AliciaCloudApp.kt` 负责应用入口、主页面切换和全局弹层。登录、注册和邮箱找回密码的界面集中在 `ui/LoginScreen.kt` 与 `ui/PasswordRecoveryForm.kt`，通过参数和回调接入身份服务。
+`ui/AliciaCloudApp.kt` 负责应用入口、身份分支、全局消息和弹层。登录、注册和邮箱找回密码的界面集中在 `ui/LoginScreen.kt` 与 `ui/PasswordRecoveryForm.kt`，通过参数和回调接入身份服务。
+
+首页及欢迎区、容量卡、分类、最近文件位于 `ui/HomeScreen.kt`，首页与 AI 对话页继续共用原人物素材和页头组件。主底栏、中央 AI 入口、悬浮添加及底栏轮廓位于 `ui/MainNavigation.kt`。
+
+`ui/MainShell.kt` 承载主页面切换、AI 打开和返回、系统文件选择器及上传／下载／分享接线。框架状态、`remember`／`rememberSaveable` 的键与注册顺序沿用原实现，Activity Result 回调仍与框架处于同一作用域。
+
+原型对照中，常规宽度使用 `prototypeComparison=true`；窄屏使用 `prototypeComparison=compact-fab` 并设置 `captureCompactPrototypes=true`，可导出首页、文件和传输的五张 320dp 截图。
 
 共享颜色与主题位于 `ui/AliciaTheme.kt`，表单、选项按钮和卡片描边位于 `ui/AddControls.kt`，已确认的图标资源映射与绘制入口位于 `ui/AliciaIcons.kt`。文件列表继续由 `ui/FilesScreen.kt` 承载，查询与分页规则由 `ExplorerRequestPolicy.kt` 管理。修改单个页面时优先在对应模块内完成，并复用共享样式与资源。
 
