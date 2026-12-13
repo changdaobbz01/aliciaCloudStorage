@@ -80,6 +80,7 @@ class PrototypeComparisonTest {
         val mode = InstrumentationRegistry.getArguments().getString("prototypeComparison")
         assumeTrue(mode == "true" || mode == "compact-fab")
         val compactFab = mode == "compact-fab"
+        val captureCompact = InstrumentationRegistry.getArguments().getString("captureCompactPrototypes") == "true"
         val output = File(instrumentation.targetContext.cacheDir, "alicia-prototype-comparison").apply { mkdirs() }
         val imageFiles = arrayOf("avatar.png", "grid.png", "beam.png", "grid-small.png", "beam-small.png")
         val fixtureFiles = imageFiles.associateWith { name ->
@@ -151,7 +152,7 @@ class PrototypeComparisonTest {
                         }
                     }
                 }
-                if (compactFab) continue
+                if (compactFab && !captureCompact) continue
                 Thread.sleep(350)
                 val isSheet = index in 6..8
                 val bitmap = if (isSheet) {
@@ -159,7 +160,8 @@ class PrototypeComparisonTest {
                 } else {
                     compose.onNodeWithTag("comparison-frame").captureToImage().asAndroidBitmap()
                 }
-                check(bitmap.width == 1230) { "Expected width 1230, got ${bitmap.width}" }
+                val expectedWidth = if (compactFab) 960 else 1230
+                check(bitmap.width == expectedWidth) { "Expected width $expectedWidth, got ${bitmap.width}" }
                 File(output, "%02d.png".format(index)).outputStream().use {
                     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
