@@ -154,6 +154,12 @@ class MainViewModel internal constructor(
         emitMessage = ::emitMessage, handleError = { handleError(it) },
     )
 
+    private val profileMutationCoordinator = ProfileMutationCoordinator(
+        context = appContext, repository = repository, scope = viewModelScope, state = _uiState,
+        authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
+        cancelUserSync = ::cancelCurrentUserSync, emitMessage = ::emitMessage, handleError = { handleError(it) },
+    )
+
     init {
         restoreSession()
     }
@@ -196,6 +202,7 @@ class MainViewModel internal constructor(
     }
 
     fun selectTab(tab: AppTab) {
+        if (uiState.value.selectedTab == AppTab.ME && tab != AppTab.ME) profileMutationCoordinator.invalidateInteraction()
         _uiState.update { state -> state.copy(selectedTab = tab) }
 
         when (tab.selectionLoad()) {
@@ -380,6 +387,7 @@ class MainViewModel internal constructor(
         authenticatedSessionGeneration += 1L
         fileMutations.clear()
         shareManagementCoordinator.invalidate()
+        profileMutationCoordinator.invalidate()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -1164,78 +1172,15 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun uploadAvatar(uri: Uri) {
-        val session = authenticatedSession() ?: return
+    fun uploadAvatar(uri: Uri) = profileMutationCoordinator.uploadAvatar(uri)
 
-        viewModelScope.launch {
-            _uiState.update { state -> state.copy(isUpdatingAvatar = true) }
+    fun updateNickname(nickname: String, onSuccess: () -> Unit = {}) =
+        profileMutationCoordinator.updateNickname(nickname, onSuccess)
 
-            runCatching {
-                repository.uploadCurrentUserAvatar(
-                    context = appContext,
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    uri = uri,
-                )
-            }.onSuccess { updatedUser ->
-                _uiState.update { state ->
-                    state.copy(
-                        isUpdatingAvatar = false,
-                        currentUser = updatedUser,
-                    )
-                }
-                emitMessage("头像已更新。")
-            }.onFailure { error ->
-                _uiState.update { state -> state.copy(isUpdatingAvatar = false) }
-                handleError(error)
-            }
-        }
-    }
-
-    fun updateNickname(
-        nickname: String,
-        onSuccess: () -> Unit = {},
-    ) {
-        val session = authenticatedSession() ?: return
-        val currentUser = uiState.value.currentUser ?: return
-        val trimmedNickname = nickname.trim()
-
-        if (trimmedNickname.isBlank()) {
-            emitMessage("请输入昵称。")
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { state -> state.copy(isUpdatingProfile = true) }
-
-            runCatching {
-                repository.updateProfile(
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    phoneNumber = currentUser.phoneNumber,
-                    nickname = trimmedNickname,
-                    avatarUrl = currentUser.avatarUrl,
-                )
-            }.onSuccess { updatedUser ->
-                _uiState.update { state ->
-                    state.copy(
-                        isUpdatingProfile = false,
-                        currentUser = updatedUser,
-                        team = state.team.copy(
-                            users = state.team.users.map { user ->
-                                if (user.id == updatedUser.id) updatedUser else user
-                            },
-                        ),
-                    )
-                }
-                emitMessage("昵称已更新。")
-                onSuccess()
-            }.onFailure { error ->
-                _uiState.update { state -> state.copy(isUpdatingProfile = false) }
-                handleError(error)
-            }
-        }
-    }
+    internal fun beginProfileEditing() = profileMutationCoordinator.openEditor()
+    internal fun endProfileEditing(owner: Long) = profileMutationCoordinator.closeEditor(owner)
+    internal fun beginAvatarSelection() = profileMutationCoordinator.beginAvatarSelection()
+    internal fun finishAvatarSelection(owner: Long, uri: Uri?) = profileMutationCoordinator.finishAvatarSelection(owner, uri)
 
     fun changePassword(
         oldPassword: String,
@@ -2661,6 +2606,7 @@ class MainViewModel internal constructor(
                 authenticatedSessionGeneration += 1L
                 fileMutations.clear()
                 shareManagementCoordinator.invalidate()
+                profileMutationCoordinator.invalidate()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2743,6 +2689,7 @@ class MainViewModel internal constructor(
     }
 
     private fun syncCurrentUser() {
+        if (profileMutationCoordinator.isWriting) return
         val session = authenticatedSession() ?: return
         val generation = ++currentUserSyncGeneration
         val startedAtMillis = SystemClock.elapsedRealtime()
@@ -2752,20 +2699,20 @@ class MainViewModel internal constructor(
         currentUserSyncJob = viewModelScope.launch {
             try {
                 val currentUser = repository.fetchCurrentUser(session.baseUrl, session.token)
-                if (generation == currentUserSyncGeneration) {
+                if (generation == currentUserSyncGeneration && session.isCurrent()) {
                     _uiState.update { state -> state.copy(currentUser = currentUser) }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if (generation == currentUserSyncGeneration) {
+                if (generation == currentUserSyncGeneration && session.isCurrent()) {
                     handleError(error, emitUserMessage = false)
                 }
             } finally {
-                if (generation == currentUserSyncGeneration) {
+                if (generation == currentUserSyncGeneration && session.isCurrent()) {
                     val elapsed = SystemClock.elapsedRealtime() - startedAtMillis
                     delay((MIN_GLOBAL_LOADING_MILLIS - elapsed).coerceAtLeast(0L))
-                    if (generation == currentUserSyncGeneration) {
+                    if (generation == currentUserSyncGeneration && session.isCurrent()) {
                         _uiState.update { state -> state.copy(isRefreshingUser = false) }
                     }
                 }
@@ -2813,6 +2760,7 @@ class MainViewModel internal constructor(
         authenticatedSessionGeneration += 1L
         fileMutations.clear()
         shareManagementCoordinator.invalidate()
+        profileMutationCoordinator.invalidate()
         renameRequestGeneration += 1L
         cancelMoveTargetRequest()
         cancelHomeRefresh()

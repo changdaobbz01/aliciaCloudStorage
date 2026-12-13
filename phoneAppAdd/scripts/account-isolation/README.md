@@ -1,0 +1,30 @@
+# 账号异步结果隔离真机夹具
+
+仅在隔离 checkout 显式运行。Identity 使用 `mainSite/mainSiteApi` 的真实控制器、账号、资料、密码、会话、权限与审计服务；Cloud API 使用真实网关、控制器和额度数据库。两者分别连接全新 H2，只有 COS 替换为本地文件存储。邮件、RAG 执行及索引关闭。
+
+Identity 的 JPA 表由 Hibernate 建立，JDBC 审计和刷新会话表从 Identity V1 迁移中读取原始建表语句。H2 对 timestamp 默认值的 generated-keys 行为与 MySQL 不同，夹具移除 `issued_at` 默认值；真实服务仍显式写入同一时间值。此夹具验收业务和客户端回包，不代替 MySQL/Flyway 迁移验收。Cloud 当前用户缓存在本夹具关闭，以隔离确定的响应快照。
+
+PowerShell 从云盘仓库根目录启动：
+
+```powershell
+$env:ALICIA_ACCOUNT_LAB = 'C:\temp\alicia-account-check'
+$env:ALICIA_IDENTITY_CHECKOUT = '<3b549e7 的独立 mainSite checkout>'
+$env:ALICIA_DEVICE_SERIAL = '<已授权真机序列号>'
+$env:ALICIA_ADB = '<Android SDK>\platform-tools\adb.exe'
+python phoneAppAdd/scripts/account-isolation/services.py
+```
+
+输出目录必须全新；端口只监听 `127.0.0.1:18962/18964/18965/18966`。服务运行器拒绝覆盖原有 Java 夹具，退出时仅移除自身写入且未变化的文件。另一个终端设置相同环境变量，等待 `ready` 后构建：
+
+```powershell
+$isolatedInit = (Resolve-Path phoneAppAdd/scripts/async-isolation/isolated.gradle).Path
+./phoneAppAdd/gradlew.bat --offline -p phoneAppAdd -I $isolatedInit -PALICIA_API_BASE_URL=http://127.0.0.1:18965 -PALICIA_RAG_BASE_URL=http://127.0.0.1:18965/rag -PALICIA_RAG_EXECUTION_BASE_URL=http://127.0.0.1:18965/rag-execution -PALICIA_RAG_CLOUD_EXECUTION_ENABLED=false :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+python phoneAppAdd/scripts/account-isolation/run.py after profile both
+New-Item -ItemType File "$env:ALICIA_ACCOUNT_LAB\stop"
+```
+
+`profile` 为 12 场景 × 410dp/320dp，覆盖旧昵称/头像/同步回包、关闭重开和晚到关闭、账号与服务往返、当前失败重试、重复提交、真实资料字段及系统选图回执归属。既有全局加载遮罩保持，交错场景通过原有回调或会话事件模拟，不放开加载中的触摸。
+
+代理扣住真实读取或已提交写入后的响应，亦可注入延迟 401/503；每个测试创建独立普通用户及管理员。账号和令牌验证仍由真实 Identity 完成，JWT 解码只用于代理匹配延迟规则，不用于授权。日志不保存请求正文或完整令牌。
+
+运行器只安装 applicationId 为 `com.alicia.cloudstorage.phone.asyncisolationcheck` 的 APK，拒绝正式包；恢复分辨率、密度，卸载两个临时测试包并移除自身的两个 reverse。若设备上有独立 `accountisolationpreview` 预览包，验收结束后切回该包。既有文件/分享的 140 项回归仍使用 `scripts/async-isolation` 的独立模拟身份夹具。

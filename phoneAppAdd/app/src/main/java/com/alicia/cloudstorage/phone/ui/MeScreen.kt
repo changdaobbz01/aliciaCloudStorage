@@ -3,9 +3,11 @@ package com.alicia.cloudstorage.phone.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,13 +46,23 @@ internal fun MeScreen(
     onCreateUser: () -> Unit,
     onEditQuota: (User) -> Unit,
     onResetPassword: (User) -> Unit,
+    onProfileEditorOpen: () -> Long = { 0L },
+    onProfileEditorClose: (Long) -> Unit = {},
 ) {
-    var logoutConfirmationOpen by remember(user.id) { mutableStateOf(false) }
-    var page by rememberSaveable(user.id) { mutableStateOf(MePage.MAIN) }
-    var nickname by rememberSaveable(user.id) { mutableStateOf(user.nickname) }
-    var oldPassword by remember(user.id) { mutableStateOf("") }
-    var newPassword by remember(user.id) { mutableStateOf("") }
+    var logoutConfirmationOpen by remember(user.id, baseUrl) { mutableStateOf(false) }
+    var page by rememberSaveable(user.id, baseUrl) { mutableStateOf(MePage.MAIN) }
+    var nickname by rememberSaveable(user.id, baseUrl) { mutableStateOf(user.nickname) }
+    var oldPassword by remember(user.id, baseUrl) { mutableStateOf("") }
+    var newPassword by remember(user.id, baseUrl) { mutableStateOf("") }
+    var profileOwner by remember(user.id, baseUrl) { mutableStateOf<Long?>(null) }
+    var profilePageGeneration by remember(user.id, baseUrl) { mutableLongStateOf(0L) }
+    DisposableEffect(user.id, baseUrl) {
+        onDispose { profileOwner?.let(onProfileEditorClose) }
+    }
     val returnToMeMain = {
+        profilePageGeneration += 1L
+        profileOwner?.let(onProfileEditorClose)
+        profileOwner = null
         if (page == MePage.SECURITY) {
             oldPassword = ""
             newPassword = ""
@@ -75,7 +87,12 @@ internal fun MeScreen(
             baseUrl = baseUrl,
             onRefresh = onRefresh,
             onAvatar = onAvatar,
-            onOpenPage = { page = it },
+            onOpenPage = {
+                profilePageGeneration += 1L
+                profileOwner?.let(onProfileEditorClose)
+                profileOwner = if (it == MePage.PROFILE) onProfileEditorOpen() else null
+                page = it
+            },
             onLogout = { logoutConfirmationOpen = true },
         )
 
@@ -86,9 +103,18 @@ internal fun MeScreen(
             avatarUrl = avatarUrl,
             user = user,
             onBack = returnToMeMain,
-            onAvatar = onAvatar,
+            onAvatar = {
+                if (profileOwner == null) profileOwner = onProfileEditorOpen()
+                onAvatar()
+            },
             onNicknameChange = { nickname = it },
-            onSave = { onNickname(nickname) { page = MePage.MAIN } },
+            onSave = {
+                if (profileOwner == null) profileOwner = onProfileEditorOpen()
+                val generation = profilePageGeneration
+                onNickname(nickname) {
+                    if (page == MePage.PROFILE && generation == profilePageGeneration) returnToMeMain()
+                }
+            },
         )
 
         MePage.SECURITY -> MeSecurityPage(

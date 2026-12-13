@@ -136,7 +136,7 @@ class AliciaRepository(
         nickname: String,
         avatarUrl: String?,
     ): User {
-        serviceFactory.serviceFor(baseUrl)
+        val updated = serviceFactory.serviceFor(baseUrl)
             .updateProfile(
                 authorization = authorization(token),
                 payload = UpdateProfilePayload(
@@ -147,8 +147,12 @@ class AliciaRepository(
             )
             .requireBody(fallback = "更新个人资料失败。")
 
-        return fetchCurrentUser(baseUrl, token)
+        return mergeUpdatedIdentityProfile(updated, fetchCurrentUser(baseUrl, token))
     }
+
+    suspend fun fetchIdentityUser(baseUrl: String, token: String): IdentityUser =
+        serviceFactory.serviceFor(baseUrl).fetchIdentityUser(authorization(token))
+            .requireBody(fallback = "加载个人资料失败。")
 
     suspend fun uploadCurrentUserAvatar(
         context: Context,

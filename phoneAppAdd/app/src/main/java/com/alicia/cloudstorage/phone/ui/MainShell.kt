@@ -96,6 +96,7 @@ internal fun MainShell(
     var createUserOpen by rememberSaveable(currentUser.id, currentUser.isAdmin) { mutableStateOf(false) }
     var quotaUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
     var passwordUser by remember(currentUser.id, currentUser.isAdmin) { mutableStateOf<User?>(null) }
+    var avatarSelectionOwner by rememberSaveable(currentUser.id, uiState.baseUrl) { mutableStateOf<Long?>(null) }
     var pendingDownloadNode by remember { mutableStateOf<StorageNode?>(null) }
     var pendingArchiveNodeIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var aiChatOpen by rememberSaveable { mutableStateOf(false) }
@@ -157,12 +158,14 @@ internal fun MainShell(
         }
     }
     val avatarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val owner = avatarSelectionOwner
+        avatarSelectionOwner = null
         if (uri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            viewModel.uploadAvatar(uri)
         }
+        if (owner != null) viewModel.finishAvatarSelection(owner, uri)
     }
     val saveFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val node = pendingDownloadNode
@@ -395,9 +398,14 @@ internal fun MainShell(
                 versionUpdate = uiState.versionUpdate,
                 team = uiState.team,
                 onRefresh = viewModel::refreshCurrentTab,
-                onAvatar = { avatarLauncher.launch(arrayOf("image/*")) },
+                onAvatar = {
+                    avatarSelectionOwner = viewModel.beginAvatarSelection()
+                    if (avatarSelectionOwner != null) avatarLauncher.launch(arrayOf("image/*"))
+                },
                 onNickname = viewModel::updateNickname,
                 onPassword = viewModel::changePassword,
+                onProfileEditorOpen = viewModel::beginProfileEditing,
+                onProfileEditorClose = viewModel::endProfileEditing,
                 onSwitchBaseUrl = viewModel::switchBaseUrl,
                 onCheckForUpdate = viewModel::checkForAppUpdateManually,
                 onOpenUpdate = viewModel::openVersionUpdateDownload,

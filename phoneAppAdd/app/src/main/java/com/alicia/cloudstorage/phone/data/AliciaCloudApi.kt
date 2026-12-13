@@ -64,6 +64,9 @@ interface AliciaCloudService {
         @Header("Authorization") authorization: String,
     ): Response<User>
 
+    @GET("api/identity/auth/me")
+    suspend fun fetchIdentityUser(@Header("Authorization") authorization: String): Response<IdentityUser>
+
     @PUT("api/identity/auth/profile")
     suspend fun updateProfile(
         @Header("Authorization") authorization: String,
