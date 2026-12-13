@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -72,10 +73,10 @@ abstract class AccountIsolationFixture {
         lab("release","name" to name);await { lab("status","name" to name).getBoolean("done") }
         Thread.sleep(350);compose.waitForIdle()
     }
-    protected fun changeAccount(key:String,url:String=ui.baseUrl) {
+    protected fun changeAccount(key:String,url:String=ui.baseUrl,pass:String=password) {
         main { model.logout() };await { ui.authToken==null }
         if(ui.baseUrl!=url){main { model.switchBaseUrl(url) };await { ui.baseUrl==url && ui.authToken==null }}
-        main { model.login(identifier(key),password) }
+        main { model.login(identifier(key),pass) }
         await { ui.currentUser?.id==id(key) && !ui.isSubmittingLogin && !ui.isBooting && ui.home.overview!=null }
         ready()
     }
@@ -89,10 +90,19 @@ abstract class AccountIsolationFixture {
         }
         return FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
     }
+    protected fun outputFile(name:String):Pair<File,Uri> {
+        val file=File(File(context.cacheDir,"app-updates").apply { mkdirs() },"$prefix-$name").apply { writeBytes(byteArrayOf()) }
+        locals.add(file)
+        return file to FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
+    }
     protected fun capture(label:String) {
         compose.waitForIdle();inst.waitForIdleSync();Thread.sleep(600)
         val folder=File(context.cacheDir,"account-isolation-evidence").apply { mkdirs() }
-        File(folder,"${javaClass.simpleName}-${testName.methodName}-$label.png").outputStream().use { inst.uiAutomation.takeScreenshot()!!.compress(Bitmap.CompressFormat.PNG,100,it) }
+        var screenshot:Bitmap?=null
+        repeat(3) { if(screenshot==null){screenshot=inst.uiAutomation.takeScreenshot();if(screenshot==null)Thread.sleep(250)} }
+        val bitmap=checkNotNull(screenshot) { "Android did not provide a stable screenshot" }
+        File(folder,"${javaClass.simpleName}-${testName.methodName}-$label.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+        bitmap.recycle()
     }
     protected fun note(value:String) {
         val folder=File(context.cacheDir,"account-isolation-evidence").apply { mkdirs() }
@@ -111,6 +121,7 @@ abstract class AccountIsolationFixture {
             host=inst.waitForMonitorWithTimeout(monitor,8000) as ComponentActivity
         } finally { inst.removeMonitor(monitor) }
         main {
+            host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             model=ViewModelProvider(host,MainViewModel.provideFactory(context))[MainViewModel::class.java]
             messageJob=model.viewModelScope.launch { model.messages.collect { messages.add(it) } }
             host.setContent { AliciaCloudTheme { Box(Modifier.widthIn(max=width.dp)) { AliciaCloudApp(model) } } }

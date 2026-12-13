@@ -96,6 +96,27 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    internal suspend fun clearTokenIfMatches(
+        expectedBaseUrl: String,
+        expectedToken: String?,
+        keepBaseUrl: String,
+        isStillOwner: () -> Boolean,
+    ): Boolean {
+        var cleared = false
+        context.sessionDataStore.edit { preferences ->
+            // A guest reset can clear a saved incomplete session, but never a newly started login.
+            val matches = expectedToken == null || (preferences[tokenKey] == expectedToken &&
+                preferences[baseUrlKey]?.trim()?.removeSuffix("/") == expectedBaseUrl.trim().removeSuffix("/"))
+            if (matches && isStillOwner()) {
+                preferences.remove(tokenKey)
+                preferences.remove(refreshTokenKey)
+                preferences[baseUrlKey] = keepBaseUrl
+                cleared = true
+            }
+        }
+        return cleared
+    }
+
     suspend fun saveClipboardShareReceipt(receipt: ClipboardShareReceipt) {
         context.sessionDataStore.edit { preferences ->
             preferences[clipboardShareCodeKey] = receipt.shareCode

@@ -9,7 +9,7 @@ import device_helpers as h
 LAB=Path(os.environ['ALICIA_ACCOUNT_LAB']).resolve()
 label=sys.argv[1];suite=sys.argv[2];mode_arg=sys.argv[3] if len(sys.argv)>3 else 'both'
 assert re.fullmatch(r'[a-zA-Z0-9_-]+',label)
-cases={'before':('BeforeAccountIsolationReproductionTest',6),'profile':('ProfileIsolationTest',12)}
+cases={'before':('BeforeAccountIsolationReproductionTest',6),'profile':('ProfileIsolationTest',12),'password':('PasswordIsolationTest',10)}
 klass,count=cases[suite]
 original={kind:re.search('Override '+kind+r': (\S+)',h.device('shell','wm',kind),re.I) for kind in ['size','density']}
 installed=[];h.results={}

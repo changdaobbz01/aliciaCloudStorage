@@ -48,6 +48,8 @@ internal fun MeScreen(
     onResetPassword: (User) -> Unit,
     onProfileEditorOpen: () -> Long = { 0L },
     onProfileEditorClose: (Long) -> Unit = {},
+    onPasswordEditorOpen: () -> Long = { 0L },
+    onPasswordEditorClose: (Long) -> Unit = {},
 ) {
     var logoutConfirmationOpen by remember(user.id, baseUrl) { mutableStateOf(false) }
     var page by rememberSaveable(user.id, baseUrl) { mutableStateOf(MePage.MAIN) }
@@ -56,13 +58,21 @@ internal fun MeScreen(
     var newPassword by remember(user.id, baseUrl) { mutableStateOf("") }
     var profileOwner by remember(user.id, baseUrl) { mutableStateOf<Long?>(null) }
     var profilePageGeneration by remember(user.id, baseUrl) { mutableLongStateOf(0L) }
+    var passwordOwner by remember(user.id, baseUrl) { mutableStateOf<Long?>(null) }
+    var passwordPageGeneration by remember(user.id, baseUrl) { mutableLongStateOf(0L) }
     DisposableEffect(user.id, baseUrl) {
-        onDispose { profileOwner?.let(onProfileEditorClose) }
+        onDispose {
+            profileOwner?.let(onProfileEditorClose)
+            passwordOwner?.let(onPasswordEditorClose)
+        }
     }
     val returnToMeMain = {
         profilePageGeneration += 1L
         profileOwner?.let(onProfileEditorClose)
         profileOwner = null
+        passwordPageGeneration += 1L
+        passwordOwner?.let(onPasswordEditorClose)
+        passwordOwner = null
         if (page == MePage.SECURITY) {
             oldPassword = ""
             newPassword = ""
@@ -91,6 +101,9 @@ internal fun MeScreen(
                 profilePageGeneration += 1L
                 profileOwner?.let(onProfileEditorClose)
                 profileOwner = if (it == MePage.PROFILE) onProfileEditorOpen() else null
+                passwordPageGeneration += 1L
+                passwordOwner?.let(onPasswordEditorClose)
+                passwordOwner = if (it == MePage.SECURITY) onPasswordEditorOpen() else null
                 page = it
             },
             onLogout = { logoutConfirmationOpen = true },
@@ -126,10 +139,10 @@ internal fun MeScreen(
             onOldPasswordChange = { oldPassword = it },
             onNewPasswordChange = { newPassword = it },
             onSave = {
+                if (passwordOwner == null) passwordOwner = onPasswordEditorOpen()
+                val generation = passwordPageGeneration
                 onPassword(oldPassword, newPassword) {
-                    oldPassword = ""
-                    newPassword = ""
-                    page = MePage.MAIN
+                    if (page == MePage.SECURITY && generation == passwordPageGeneration) returnToMeMain()
                 }
             },
         )

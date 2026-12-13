@@ -406,6 +406,8 @@ internal fun MainShell(
                 onPassword = viewModel::changePassword,
                 onProfileEditorOpen = viewModel::beginProfileEditing,
                 onProfileEditorClose = viewModel::endProfileEditing,
+                onPasswordEditorOpen = viewModel::beginPasswordEditing,
+                onPasswordEditorClose = viewModel::endPasswordEditing,
                 onSwitchBaseUrl = viewModel::switchBaseUrl,
                 onCheckForUpdate = viewModel::checkForAppUpdateManually,
                 onOpenUpdate = viewModel::openVersionUpdateDownload,

@@ -94,7 +94,7 @@ class MainViewModel internal constructor(
     private var trashSelectionGeneration = 0L
     private var observedFileQuery = _uiState.value.files.fileQueryIdentity()
     private var observedTrashQuery = _uiState.value.trash.trashQueryIdentity()
-    private var authenticatedSessionGeneration = 0L
+    @Volatile private var authenticatedSessionGeneration = 0L
     private var moveTargetRequestGeneration = 0L
     private var moveTargetJob: Job? = null
     private var renameRequestGeneration = 0L
@@ -158,6 +158,12 @@ class MainViewModel internal constructor(
         context = appContext, repository = repository, scope = viewModelScope, state = _uiState,
         authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
         cancelUserSync = ::cancelCurrentUserSync, emitMessage = ::emitMessage, handleError = { handleError(it) },
+    )
+
+    private val passwordChangeCoordinator = PasswordChangeCoordinator(
+        repository = repository, scope = viewModelScope, state = _uiState,
+        authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
+        complete = ::completePasswordChange, emitMessage = ::emitMessage, handleError = { handleError(it) },
     )
 
     init {
@@ -388,6 +394,7 @@ class MainViewModel internal constructor(
         fileMutations.clear()
         shareManagementCoordinator.invalidate()
         profileMutationCoordinator.invalidate()
+        passwordChangeCoordinator.invalidate()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -1182,57 +1189,17 @@ class MainViewModel internal constructor(
     internal fun beginAvatarSelection() = profileMutationCoordinator.beginAvatarSelection()
     internal fun finishAvatarSelection(owner: Long, uri: Uri?) = profileMutationCoordinator.finishAvatarSelection(owner, uri)
 
-    fun changePassword(
-        oldPassword: String,
-        newPassword: String,
-        onSuccess: () -> Unit = {},
-    ) {
-        val session = authenticatedSession() ?: return
-        val trimmedOldPassword = oldPassword.trim()
-        val trimmedNewPassword = newPassword.trim()
+    fun changePassword(oldPassword: String, newPassword: String, onSuccess: () -> Unit = {}) =
+        passwordChangeCoordinator.changePassword(oldPassword, newPassword, onSuccess)
 
-        if (trimmedOldPassword.isBlank()) {
-            emitMessage("请输入当前密码。")
-            return
-        }
+    internal fun beginPasswordEditing() = passwordChangeCoordinator.openEditor()
+    internal fun endPasswordEditing(owner: Long) = passwordChangeCoordinator.closeEditor(owner)
 
-        if (trimmedNewPassword.isBlank()) {
-            emitMessage("请输入新密码。")
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { state -> state.copy(isChangingPassword = true) }
-
-            runCatching {
-                repository.changePassword(
-                    baseUrl = session.baseUrl,
-                    token = session.token,
-                    oldPassword = trimmedOldPassword,
-                    newPassword = trimmedNewPassword,
-                )
-            }.onSuccess { response ->
-                cancelAllTransferJobs()
-                transferHistoryCoordinator.clearActive()
-                nextTransferId = 1L
-                cancelManualRefreshLoading()
-                cancelCurrentUserSync()
-                cancelExplorerRefreshes()
-                incomingShareCoordinator.invalidate()
-                sessionStore.clearToken(session.baseUrl)
-                fileDirectoryCache.clear()
-                invalidatePreviewRequest()
-                _uiState.value = AppUiState(
-                    isBooting = false,
-                    baseUrl = session.baseUrl,
-                )
-                emitMessage(response.message.ifBlank { "密码修改成功，请重新登录。" })
-                onSuccess()
-            }.onFailure { error ->
-                _uiState.update { state -> state.copy(isChangingPassword = false) }
-                handleError(error)
-            }
-        }
+    private suspend fun completePasswordChange(session: AuthSession, response: com.alicia.cloudstorage.phone.data.ApiMessageResponse): Boolean {
+        if (!session.isCurrent()) return false
+        val cleared = clearLocalAuthenticatedState(session.baseUrl, session)
+        if (cleared) emitMessage(response.message.ifBlank { "密码修改成功，请重新登录。" })
+        return cleared
     }
 
     fun openNode(node: StorageNode) {
@@ -2531,48 +2498,58 @@ class MainViewModel internal constructor(
         val baseUrl = session?.baseUrl ?: uiState.value.baseUrl
         viewModelScope.launch {
             if (session != null) {
-                runCatching {
-                    repository.logout(
-                        baseUrl = session.baseUrl,
-                        token = session.token,
-                        refreshToken = session.refreshToken,
-                    )
+                try {
+                    repository.logout(session.baseUrl, session.token, session.refreshToken)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    // Local sign-out remains available if the identity service cannot be reached.
                 }
             }
-            clearLocalAuthenticatedState(baseUrl)
-            emitMessage("你已退出登录。")
+            if (clearLocalAuthenticatedState(baseUrl, session)) emitMessage("你已退出登录。")
         }
     }
 
     private fun expireCurrentSession(emitUserMessage: Boolean) {
+        val session = authenticatedSession()
         val baseUrl = uiState.value.baseUrl
         viewModelScope.launch {
-            clearExpiredSession(baseUrl, if (emitUserMessage) MOBILE_SESSION_EXPIRED_MESSAGE else null)
+            clearExpiredSession(baseUrl, if (emitUserMessage) MOBILE_SESSION_EXPIRED_MESSAGE else null, session)
         }
     }
 
-    private suspend fun clearExpiredSession(baseUrl: String, message: String?) {
-        clearLocalAuthenticatedState(baseUrl)
-        if (!message.isNullOrBlank()) {
-            emitMessage(message)
-        }
+    private suspend fun clearExpiredSession(baseUrl: String, message: String?, session: AuthSession? = authenticatedSession()) {
+        if (clearLocalAuthenticatedState(baseUrl, session) && !message.isNullOrBlank()) emitMessage(message)
     }
 
-    private suspend fun clearLocalAuthenticatedState(baseUrl: String) {
+    private suspend fun clearLocalAuthenticatedState(baseUrl: String, session: AuthSession? = authenticatedSession()): Boolean {
+        if (session != null && !session.isCurrent()) return false
+        val previous = uiState.value
+        if (session == null && !previous.authToken.isNullOrBlank()) return false
         cancelAllTransferJobs()
-        transferHistoryCoordinator.clearActive()
+        // Detach the owned history immediately; any disk work may finish after the login UI is shown.
+        val historyCleanup = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            transferHistoryCoordinator.clearActive()
+        }
         nextTransferId = 1L
         cancelManualRefreshLoading()
         cancelCurrentUserSync()
         cancelExplorerRefreshes()
         incomingShareCoordinator.invalidate()
-        sessionStore.clearToken(baseUrl)
         fileDirectoryCache.clear()
         invalidatePreviewRequest()
+        val generation = authenticatedSessionGeneration
+        // Clear the owned UI before suspending; a later login owns its own persistence and UI.
         _uiState.value = AppUiState(
-            isBooting = false,
-            baseUrl = baseUrl,
+            isBooting = false, baseUrl = baseUrl,
+            isSubmittingLogin = previous.isSubmittingLogin,
+            isSubmittingRegistration = previous.isSubmittingRegistration,
         )
+        fun stillOwner(): Boolean = authenticatedSessionGeneration == generation &&
+            uiState.value.authToken.isNullOrBlank() && !uiState.value.isSubmittingLogin && !uiState.value.isSubmittingRegistration
+        val cleared = sessionStore.clearTokenIfMatches(session?.baseUrl ?: previous.baseUrl, session?.token, baseUrl, ::stillOwner)
+        historyCleanup.join()
+        return cleared && stillOwner()
     }
 
     private fun restoreSession() {
@@ -2607,6 +2584,7 @@ class MainViewModel internal constructor(
                 fileMutations.clear()
                 shareManagementCoordinator.invalidate()
                 profileMutationCoordinator.invalidate()
+                passwordChangeCoordinator.invalidate()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2761,6 +2739,7 @@ class MainViewModel internal constructor(
         fileMutations.clear()
         shareManagementCoordinator.invalidate()
         profileMutationCoordinator.invalidate()
+        passwordChangeCoordinator.invalidate()
         renameRequestGeneration += 1L
         cancelMoveTargetRequest()
         cancelHomeRefresh()
