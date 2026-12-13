@@ -91,7 +91,7 @@ def run(serial, report, methods=None):
                 adb("shell", "am", "instrument", "-w", "-r", "-e", "class", (",".join(CLASS + "#" + m for m in methods) if methods else CLASS),
                     PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner",
                     stdout=device_log, stderr=subprocess.STDOUT, timeout=300)
-            if f"OK ({len(methods) if methods else 4} tests)" not in (report / "device.log").read_text(encoding="utf-8"):
+            if f"OK ({len(methods) if methods else 8} tests)" not in (report / "device.log").read_text(encoding="utf-8"):
                 raise RuntimeError(f"Paging acceptance failed; see {report / 'device.log'}")
         finally:
             (report / "stop").touch()

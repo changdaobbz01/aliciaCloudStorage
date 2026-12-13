@@ -26,7 +26,6 @@ internal data class FileQueryIdentity(
     val recursive get() = category != null || (isGlobalFileSearch && keyword.isNotBlank())
     val canPopulateDirectoryCache get() = category == null && searchScope == FileSearchScope.CURRENT_FOLDER &&
         keyword.isBlank() && filter == StorageNodeFilter.ALL
-    val supportsPaging get() = canPopulateDirectoryCache || (category == null && keyword.isNotBlank())
 }
 
 internal data class CachedDirectory(val items: List<StorageNode>, val nextPage: Int?)
@@ -100,7 +99,7 @@ internal fun ExplorerUiState.browseDirectory(
 internal fun ExplorerUiState.withFilePage(page: StorageNodePage): ExplorerUiState {
     val loadedItems = if (page.page == 1) page.items else (items + page.items).distinctBy { it.id }
     val visibleIds = loadedItems.mapTo(hashSetOf()) { it.id }
-    val nextPage = if (fileQueryIdentity().supportsPaging && page.page < page.totalPages) page.page + 1 else null
+    val nextPage = if (page.page < page.totalPages) page.page + 1 else null
     return copy(
         items = loadedItems,
         paging = DirectoryPaging(nextPage),

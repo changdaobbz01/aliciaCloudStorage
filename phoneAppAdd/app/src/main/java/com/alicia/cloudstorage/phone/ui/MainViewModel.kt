@@ -817,7 +817,7 @@ class MainViewModel internal constructor(
                     searchScope = nextSearchScope,
                     selectedNodeIds = emptySet(),
                     highlightedNodeId = null,
-                ),
+                ).restartQuery(),
             )
         }
         fileDirectoryCache.clear()
@@ -838,7 +838,7 @@ class MainViewModel internal constructor(
                     searchScope = if (category == null) FileSearchScope.CURRENT_FOLDER else FileSearchScope.GLOBAL,
                     selectedNodeIds = emptySet(),
                     highlightedNodeId = null,
-                ),
+                ).restartQuery(),
             )
         }
         fileDirectoryCache.clear()

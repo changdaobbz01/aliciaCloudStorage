@@ -51,6 +51,7 @@ class QueryPagingDeviceTest {
     private lateinit var fixture: JSONObject
     private val directoryA get() = fixture.getLong("a")
     private val directoryB get() = fixture.getLong("b")
+    private lateinit var directoryBNode: com.alicia.cloudstorage.phone.data.StorageNode
     private val files get() = model.uiState.value.files
     private val trash get() = model.uiState.value.trash
     private val visibleIds get() = files.items.map { it.id }
@@ -78,7 +79,7 @@ class QueryPagingDeviceTest {
         } finally {
             instrumentation.removeMonitor(monitor)
         }
-        val width = if (testName.methodName == "narrowGridCanReachLastResult") 340 else 360
+        val width = if (testName.methodName == "hCategoryFilterSheetUsesPagedQueryAndNarrowGridReachesTheEnd") 340 else 360
         instrumentation.runOnMainSync {
             model = MainViewModel(AliciaRepository(), store, TransferHistoryStore.create(context), base, context)
             val config = Configuration(context.resources.configuration).apply { screenWidthDp = width }
@@ -93,6 +94,7 @@ class QueryPagingDeviceTest {
         compose.waitUntil(20000) { !model.uiState.value.isBooting && model.uiState.value.authToken == "isolated-device" }
         instrumentation.runOnMainSync { model.selectTab(AppTab.FILES) }
         awaitFiles(listOf(directoryA, directoryB))
+        directoryBNode = files.items.first { it.id == directoryB }
     }
 
     @After fun stop() {
@@ -127,7 +129,7 @@ class QueryPagingDeviceTest {
         onMain { model.applyFileSort(false, mode) }
         awaitFiles(expected("files", mode).take(100))
     }
-    private fun verifyThreePages(dataset: String, sort: FileSortMode) {
+    private fun verifyThreePages(dataset: String, sort: FileSortMode, parent: Long = directoryA) {
         val ids = expected(dataset, sort)
         awaitFiles(ids.take(100))
         more(); awaitFiles(ids.take(200))
@@ -135,7 +137,7 @@ class QueryPagingDeviceTest {
         assertNull(files.paging.nextPage)
         assertEquals(205, visibleIds.toSet().size)
         val q = sort.serverSort()
-        val requests = trace().filter { it.getString("endpoint") == "/api/storage/nodes" && it.getLong("folder") == directoryA &&
+        val requests = trace().filter { it.getString("endpoint") == "/api/storage/nodes" && it.getLong("folder") == parent &&
             it.getString("sortBy") == q.field && it.getString("sortDirection") == q.direction && it.getString("result") == "ok" }
         assertEquals(listOf(100, 100, 5), requests.takeLast(3).map { it.getJSONArray("ids").length() })
         assertEquals(ids.chunked(100), requests.takeLast(3).map { it.getJSONArray("ids").ids() })
@@ -187,5 +189,69 @@ class QueryPagingDeviceTest {
         onMain { model.openNode(files.items.first { it.id == directoryA }) }
         awaitFiles(expected("files", FileSortMode.UPDATED_DESC).take(100))
         assertEquals(FileSortMode.UPDATED_DESC, files.sortMode)
+    }
+
+    @Test fun eCategorySearchAndClearReachAll205Documents() {
+        mode("category")
+        onMain { model.applyFileCategory(StorageFileCategory.DOCUMENT) }
+        verifyThreePages("files", FileSortMode.ORIGINAL, 0)
+        assertEquals(StorageFileCategory.DOCUMENT, files.category)
+        val all = expected("files", FileSortMode.ORIGINAL)
+        val names = fixture.getJSONObject("rows").getJSONArray("files")
+        val matched = (0 until names.length()).map(names::getJSONObject)
+            .filter { it.getString("name").startsWith("sample-0") }.map { it.getLong("id") }.toSet()
+        onMain { model.updateFileKeyword("sample-0"); model.submitFileSearch() }
+        awaitFiles(all.filter { it in matched })
+        assertNull(files.paging.nextPage)
+        onMain { model.clearFileSearch() }
+        verifyThreePages("files", FileSortMode.ORIGINAL, 0)
+        assertTrue(trace().filter { it.getString("mode") == "category" && it.getString("category") == "DOCUMENT" }
+            .all { it.getString("category") == "DOCUMENT" && it.getString("type") == "FILE" && it.getBoolean("recursive") })
+    }
+
+    @Test fun fTypeFiltersPageFilesAndFoldersAndKeepSelection() {
+        openFiles(); mode("type-file")
+        onMain { model.applyFileFilterSelection(FileFilterSelection(null, StorageNodeFilter.FILE)) }
+        awaitFiles(expected("files", FileSortMode.ORIGINAL).take(100))
+        onMain { model.toggleNodeSelection(false, visibleIds.first()) }
+        val chosen = files.selectedNodeIds
+        verifyThreePages("files", FileSortMode.ORIGINAL)
+        assertEquals(chosen, files.selectedNodeIds)
+        onMain { model.openNode(directoryBNode); model.applyFileFilterSelection(FileFilterSelection(null, StorageNodeFilter.FOLDER)) }
+        mode("type-folder")
+        onMain { model.refreshCurrentTab() }
+        verifyThreePages("folders", FileSortMode.ORIGINAL, directoryB)
+        assertTrue(files.selectedNodeIds.isEmpty())
+        assertTrue(trace().all { it.getString("type") == "FOLDER" })
+    }
+
+    @Test fun gCategoryPagingRetriesAndRejectsAResponseAfterTypeSwitch() {
+        onMain { model.applyFileCategory(StorageFileCategory.DOCUMENT) }
+        val ids = expected("files", FileSortMode.ORIGINAL)
+        awaitFiles(ids.take(100)); mode("outage-category")
+        more(); compose.waitUntil(15000) { files.paging.error != null }
+        assertEquals(ids.take(100), visibleIds)
+        lab("online"); more(); awaitFiles(ids.take(200))
+        onMain { model.refreshCurrentTab() }; awaitFiles(ids.take(100)); mode("late-category")
+        more(); compose.waitUntil(10000) { lab("status").getBoolean("waiting") }
+        onMain { model.openNode(directoryBNode); model.applyFileFilterSelection(FileFilterSelection(null, StorageNodeFilter.FOLDER)) }
+        awaitFiles(expected("folders", FileSortMode.ORIGINAL).take(100))
+        lab("release"); compose.waitUntil(10000) { lab("status").getBoolean("delivered") }
+        assertEquals(directoryB, files.currentFolderId)
+        assertEquals(expected("folders", FileSortMode.ORIGINAL).take(100), visibleIds)
+    }
+
+    @Test fun hCategoryFilterSheetUsesPagedQueryAndNarrowGridReachesTheEnd() {
+        mode("category-sheet")
+        compose.onNodeWithContentDescription("筛选设置").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("文档").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("确定").performSemanticsAction(SemanticsActions.OnClick)
+        awaitFiles(expected("files", FileSortMode.ORIGINAL).take(100))
+        assertEquals(StorageFileCategory.DOCUMENT, files.category)
+        compose.onNodeWithContentDescription("宫格视图").performSemanticsAction(SemanticsActions.OnClick)
+        more(); awaitFiles(expected("files", FileSortMode.ORIGINAL).take(200))
+        more(); awaitFiles(expected("files", FileSortMode.ORIGINAL))
+        compose.onNode(list).performScrollToIndex(204)
+        compose.onNodeWithText("sample-205.txt").assertIsDisplayed()
     }
 }

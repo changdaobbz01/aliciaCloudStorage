@@ -116,11 +116,11 @@ class ExplorerRequestPolicyTest {
     }
 
     @Test
-    fun `category results and unsearched type filters retain their own paging policy`() {
+    fun `category results and unsearched type filters append all server pages`() {
         val category = ExplorerUiState(category = StorageFileCategory.DOCUMENT, submittedKeyword = "report")
         val filtered = ExplorerUiState(filter = StorageNodeFilter.FOLDER)
-        assertEquals(null, category.withFilePage(page(1, 7)).paging.nextPage)
-        assertEquals(null, filtered.withFilePage(page(1, 7)).paging.nextPage)
+        assertEquals(2, category.withFilePage(page(1, 7)).paging.nextPage)
+        assertEquals(2, filtered.withFilePage(page(1, 7)).paging.nextPage)
     }
 
     @Test
@@ -131,12 +131,10 @@ class ExplorerRequestPolicyTest {
         val global = local.copy(searchScope = FileSearchScope.GLOBAL)
         assertEquals(null, global.parentId)
         assertTrue(global.recursive)
-        assertTrue(global.supportsPaging)
         val category = local.copy(category = StorageFileCategory.IMAGE)
         assertEquals(null, category.parentId)
         assertTrue(category.recursive)
         assertEquals(StorageNodeFilter.FILE, category.requestFilter)
-        assertFalse(category.supportsPaging)
     }
 
     @Test fun `sorting invalidates file and trash identities but not unsubmitted input`() {
@@ -159,6 +157,19 @@ class ExplorerRequestPolicyTest {
         assertEquals(null, next.highlightedNodeId)
         assertEquals(DirectoryPaging(), next.paging)
         assertFalse(next.hasLoadedFolder)
+    }
+
+    @Test fun `category and type-filter paging retains selection without populating directory caches`() {
+        for (query in listOf(ExplorerUiState(category = StorageFileCategory.DOCUMENT),
+            ExplorerUiState(filter = StorageNodeFilter.FILE), ExplorerUiState(filter = StorageNodeFilter.FOLDER))) {
+            val first = query.withFilePage(page(1, 12, 11)).copy(selectedNodeIds = setOf(12L))
+            val second = first.withFilePage(page(2, 10, 9))
+            val last = second.withFilePage(page(3, 8))
+            assertEquals(listOf(12L, 11L, 10L, 9L, 8L), last.items.map { it.id })
+            assertEquals(setOf(12L), last.selectedNodeIds)
+            assertEquals(null, last.paging.nextPage)
+            assertFalse(last.fileQueryIdentity().canPopulateDirectoryCache)
+        }
     }
 
     private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(
