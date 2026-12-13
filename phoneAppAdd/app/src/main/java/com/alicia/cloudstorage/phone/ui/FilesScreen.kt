@@ -257,7 +257,7 @@ internal fun FilesScreen(
                                 onToggleSelection = { onToggleSelection(node) },
                             )
                         }
-                        if (!trashMode && explorer.paging.nextPage != null) {
+                        if (explorer.paging.nextPage != null) {
                             item(span = { GridItemSpan(maxLineSpan) }) { DirectoryPageFooter(explorer.paging, onLoadMore) }
                         }
                     }
@@ -285,7 +285,7 @@ internal fun FilesScreen(
                                 onToggleSelection = { onToggleSelection(node) },
                             )
                         }
-                        if (!trashMode && explorer.paging.nextPage != null) {
+                        if (explorer.paging.nextPage != null) {
                             item { DirectoryPageFooter(explorer.paging, onLoadMore) }
                         }
                     }

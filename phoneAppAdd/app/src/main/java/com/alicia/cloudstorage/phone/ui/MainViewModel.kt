@@ -773,26 +773,12 @@ class MainViewModel internal constructor(
     fun clearTrashSearch() {
         val trash = uiState.value.trash
         val hadSubmittedSearch = trash.submittedKeyword.isNotBlank()
-        if (!hadSubmittedSearch && trash.keyword.isBlank()) {
-            return
-        }
-
+        if (!hadSubmittedSearch && trash.keyword.isBlank()) return
         _uiState.update { state ->
-            state.copy(
-                trash = state.trash.copy(
-                    keyword = "",
-                    submittedKeyword = "",
-                    items = if (hadSubmittedSearch) emptyList() else state.trash.items,
-                    hasLoadedFolder = if (hadSubmittedSearch) false else state.trash.hasLoadedFolder,
-                    loading = hadSubmittedSearch,
-                    error = null,
-                    selectedNodeIds = emptySet(),
-                ),
-            )
+            val cleared = state.trash.copy(keyword = "", submittedKeyword = "", selectedNodeIds = emptySet())
+            state.copy(trash = if (hadSubmittedSearch) cleared.restartQuery() else cleared)
         }
-        if (hadSubmittedSearch) {
-            refreshTrash(forceLoading = false)
-        }
+        if (hadSubmittedSearch) refreshTrash(forceLoading = false)
     }
 
     internal fun applyFileFilterSelection(selection: FileFilterSelection) {
@@ -861,7 +847,7 @@ class MainViewModel internal constructor(
         if (uiState.value.trash.filter == filter) {
             return
         }
-        _uiState.update { state -> state.copy(trash = state.trash.copy(filter = filter)) }
+        _uiState.update { state -> state.copy(trash = state.trash.copy(filter = filter).restartQuery()) }
         refreshTrash(forceLoading = true)
     }
 
@@ -909,7 +895,7 @@ class MainViewModel internal constructor(
             return
         }
         _uiState.update { state ->
-            state.copy(trash = state.trash.copy(submittedKeyword = normalizedKeyword))
+            state.copy(trash = state.trash.copy(submittedKeyword = normalizedKeyword).restartQuery())
         }
         refreshTrash(forceLoading = true)
     }
@@ -3440,7 +3426,7 @@ class MainViewModel internal constructor(
             state.copy(files = state.files.copy(
                 loading = forceLoading || state.files.loading,
                 error = null,
-                paging = if (append) DirectoryPaging(pageNumber, loading = true) else DirectoryPaging(),
+                paging = if (append) state.files.paging.copy(nextPage = pageNumber, loading = true, error = null) else DirectoryPaging(),
             ))
         }
         fileRefreshJob = viewModelScope.launch {
@@ -3467,7 +3453,7 @@ class MainViewModel internal constructor(
                     state.copy(files = state.files.withFilePage(page))
                 }.files
                 if (updated.fileQueryIdentity().canPopulateDirectoryCache) {
-                    fileDirectoryCache[updated.currentFolderId] = CachedDirectory(updated.items, updated.paging.nextPage)
+                    fileDirectoryCache[updated.currentFolderId] = CachedDirectory(updated.items, updated.paging)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -3478,7 +3464,7 @@ class MainViewModel internal constructor(
                     state.copy(files = state.files.copy(
                         loading = false,
                         error = if (append) null else message,
-                        paging = if (append) DirectoryPaging(pageNumber, error = message) else DirectoryPaging(),
+                        paging = if (append) state.files.paging.copy(nextPage = pageNumber, loading = false, error = message) else DirectoryPaging(),
                     ))
                 }
                 handleError(error, emitUserMessage = false)
@@ -3486,51 +3472,60 @@ class MainViewModel internal constructor(
         }
     }
 
-    private fun refreshTrash(forceLoading: Boolean) {
+    fun loadMoreTrash() {
+        val next = uiState.value.trash.paging.nextPage ?: return
+        if (trashRefreshJob?.isActive == true) return
+        refreshTrash(forceLoading = false, pageNumber = next)
+    }
+
+    private fun refreshTrash(forceLoading: Boolean, pageNumber: Int = 1) {
         val session = authenticatedSession() ?: return
-        val trash = uiState.value.trash
+        val query = uiState.value.trash.trashQueryIdentity()
         val generation = ++trashRefreshGeneration
         trashRefreshJob?.cancel()
+        val append = pageNumber > 1
+        val sort = query.sortMode.serverSort(trashMode = true)
+        fun isCurrent() = generation == trashRefreshGeneration && session.isCurrent() &&
+            uiState.value.trash.trashQueryIdentity() == query
+        _uiState.update { state ->
+            state.copy(trash = state.trash.copy(
+                loading = forceLoading || state.trash.loading,
+                error = null,
+                paging = if (append) state.trash.paging.copy(nextPage = pageNumber, loading = true, error = null)
+                    else DirectoryPaging(),
+            ))
+        }
         trashRefreshJob = viewModelScope.launch {
-            if (forceLoading) {
-                _uiState.update { state ->
-                    state.copy(trash = state.trash.copy(loading = true, error = null))
-                }
-            }
-
             try {
                 val page = repository.fetchTrashNodes(
                     baseUrl = session.baseUrl,
                     token = session.token,
-                    keyword = trash.submittedKeyword,
-                    filter = trash.filter,
-                    sortBy = trash.sortMode.serverSort(trashMode = true).field,
-                    sortDirection = trash.sortMode.serverSort(trashMode = true).direction,
+                    keyword = query.keyword,
+                    filter = query.filter,
+                    page = pageNumber,
+                    sortBy = sort.field,
+                    sortDirection = sort.direction,
                 )
-                if (generation != trashRefreshGeneration || !session.isCurrent() || uiState.value.trash.trashQueryIdentity() != trash.trashQueryIdentity()) {
-                    return@launch
+                if (!isCurrent()) return@launch
+                check(page.page == pageNumber && page.sortBy == sort.field &&
+                    page.sortDirection.equals(sort.direction, ignoreCase = true)) {
+                    "返回的回收站页码或排序不匹配，请重试。"
                 }
-                val visibleIds = page.items.mapTo(hashSetOf()) { it.id }
-                _uiState.update { state ->
-                    state.copy(
-                        trash = state.trash.copy(
-                            loading = false,
-                            error = null,
-                            hasLoadedFolder = true,
-                            items = page.items,
-                            selectedNodeIds = state.trash.selectedNodeIds.filterTo(linkedSetOf()) { it in visibleIds },
-                        ),
-                    )
-                }
+                _uiState.update { state -> state.copy(trash = state.trash.withTrashPage(page)) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if (generation == trashRefreshGeneration && session.isCurrent() && uiState.value.trash.trashQueryIdentity() == trash.trashQueryIdentity()) {
-                    _uiState.update { state ->
-                        state.copy(trash = state.trash.copy(loading = false, error = error.readableMessage()))
-                    }
-                    handleError(error, emitUserMessage = false)
+                if (!isCurrent()) return@launch
+                val message = error.readableMessage()
+                _uiState.update { state ->
+                    state.copy(trash = state.trash.copy(
+                        loading = false,
+                        error = if (append) null else message,
+                        paging = if (append) state.trash.paging.copy(nextPage = pageNumber, loading = false, error = message)
+                            else DirectoryPaging(),
+                    ))
                 }
+                handleError(error, emitUserMessage = false)
             }
         }
     }

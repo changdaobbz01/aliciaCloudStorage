@@ -79,7 +79,7 @@ class QueryPagingDeviceTest {
         } finally {
             instrumentation.removeMonitor(monitor)
         }
-        val width = if (testName.methodName == "hCategoryFilterSheetUsesPagedQueryAndNarrowGridReachesTheEnd") 340 else 360
+        val width = if (testName.methodName in setOf("hCategoryFilterSheetUsesPagedQueryAndNarrowGridReachesTheEnd", "lTrashNarrowGridReachesItem205")) 340 else 360
         instrumentation.runOnMainSync {
             model = MainViewModel(AliciaRepository(), store, TransferHistoryStore.create(context), base, context)
             val config = Configuration(context.resources.configuration).apply { screenWidthDp = width }
@@ -253,5 +253,126 @@ class QueryPagingDeviceTest {
         more(); awaitFiles(expected("files", FileSortMode.ORIGINAL))
         compose.onNode(list).performScrollToIndex(204)
         compose.onNodeWithText("sample-205.txt").assertIsDisplayed()
+    }
+
+    private val trashIds get() = trash.items.map { it.id }
+    private fun awaitTrash(ids: List<Long>, total: Int = 205) {
+        compose.waitUntil(20000) { !trash.loading && !trash.paging.loading && trashIds == ids && trash.paging.totalItems == total }
+        assertNull(trash.error)
+        assertNull(trash.paging.error)
+    }
+    private fun openTrash() {
+        onMain { model.selectTab(AppTab.TRASH); model.applyTrashFilter(StorageNodeFilter.FILE) }
+        awaitTrash(expected("trashFiles", FileSortMode.ORIGINAL).take(100))
+    }
+    private fun moreTrash() {
+        compose.onNode(list).performScrollToIndex(trashIds.size)
+        compose.onNodeWithText(if (trash.paging.error == null) "加载更多" else "重试加载").performSemanticsAction(SemanticsActions.OnClick)
+    }
+    private fun verifyTrashPages(dataset: String, sort: FileSortMode) {
+        val ids = expected(dataset, sort)
+        awaitTrash(ids.take(100))
+        moreTrash(); awaitTrash(ids.take(200))
+        moreTrash(); awaitTrash(ids)
+        assertNull(trash.paging.nextPage)
+        assertEquals(3, trash.paging.loadedPage)
+        assertEquals(3, trash.paging.totalPages)
+        assertEquals(205, trashIds.toSet().size)
+        val q = sort.serverSort(trashMode = true)
+        val type = if (dataset == "trashFolders") "FOLDER" else "FILE"
+        val requests = trace().filter { it.getString("endpoint") == "/api/storage/trash" && it.getString("type") == type &&
+            it.getString("sortBy") == q.field && it.getString("sortDirection") == q.direction && it.getString("result") == "ok" }
+        assertEquals(listOf(100, 100, 5), requests.takeLast(3).map { it.getJSONArray("ids").length() })
+        assertEquals(ids.chunked(100), requests.takeLast(3).map { it.getJSONArray("ids").ids() })
+    }
+
+    @Test fun iTrashUsesServerOrderingForAll205Rows() {
+        openTrash()
+        for (sort in FileSortMode.entries) {
+            mode("trash-sort-${sort.name}")
+            onMain { if (trash.sortMode == sort) model.refreshCurrentTab() else model.applyFileSort(true, sort) }
+            verifyTrashPages("trashFiles", sort)
+        }
+    }
+
+    @Test fun jTrashDiscardsOldPagesWhenSortKeywordOrFilterChanges() {
+        openTrash(); mode("late-trash-sort")
+        moreTrash(); compose.waitUntil(10000) { lab("status").getBoolean("waiting") }
+        onMain { model.applyFileSort(true, FileSortMode.SIZE_DESC) }
+        awaitTrash(expected("trashFiles", FileSortMode.SIZE_DESC).take(100))
+        lab("release"); compose.waitUntil(10000) { lab("status").getBoolean("delivered") }
+        assertEquals(expected("trashFiles", FileSortMode.SIZE_DESC).take(100), trashIds)
+        onMain { model.applyFileSort(true, FileSortMode.ORIGINAL) }
+        val all = expected("trashFiles", FileSortMode.ORIGINAL)
+        awaitTrash(all.take(100)); mode("late-trash-keyword")
+        moreTrash(); compose.waitUntil(10000) { lab("status").getBoolean("waiting") }
+        val rows = fixture.getJSONObject("rows").getJSONArray("trashFiles")
+        val matched = (0 until rows.length()).map(rows::getJSONObject)
+            .filter { it.getString("name").startsWith("trash-0") }.map { it.getLong("id") }.toSet()
+        val searched = all.filter { it in matched }
+        onMain { model.updateTrashKeyword("trash-0"); model.submitTrashSearch() }
+        awaitTrash(searched, searched.size)
+        lab("release"); compose.waitUntil(10000) { lab("status").getBoolean("delivered") }
+        assertEquals(searched, trashIds)
+        onMain { model.clearTrashSearch() }; awaitTrash(all.take(100)); mode("late-trash-filter")
+        moreTrash(); compose.waitUntil(10000) { lab("status").getBoolean("waiting") }
+        onMain { model.applyTrashFilter(StorageNodeFilter.FOLDER) }
+        awaitTrash(expected("trashFolders", FileSortMode.ORIGINAL).take(100))
+        lab("release"); compose.waitUntil(10000) { lab("status").getBoolean("delivered") }
+        assertEquals(expected("trashFolders", FileSortMode.ORIGINAL).take(100), trashIds)
+        verifyTrashPages("trashFolders", FileSortMode.ORIGINAL)
+    }
+
+    @Test fun kTrashRetryRetainsPagesCountsAndSelection() {
+        openTrash(); mode("outage-trash")
+        val ids = expected("trashFiles", FileSortMode.ORIGINAL)
+        onMain { model.toggleNodeSelection(true, ids.first()) }
+        moreTrash(); compose.waitUntil(15000) { trash.paging.error != null }
+        assertEquals(ids.take(100), trashIds)
+        assertEquals(setOf(ids.first()), trash.selectedNodeIds)
+        assertEquals(205, trash.paging.totalItems)
+        assertEquals(1, trash.paging.loadedPage)
+        lab("online"); moreTrash(); awaitTrash(ids.take(200))
+        assertEquals(setOf(ids.first()), trash.selectedNodeIds)
+        moreTrash(); awaitTrash(ids)
+        onMain { model.selectAllVisibleNodes(true) }
+        assertEquals(ids.toSet(), trash.selectedNodeIds)
+        onMain { model.clearNodeSelection(true) }
+        assertEquals(ids, trashIds)
+        assertTrue(trash.selectedNodeIds.isEmpty())
+    }
+
+    @Test fun lTrashNarrowGridReachesItem205() {
+        mode("trash-grid"); openTrash()
+        compose.onNodeWithContentDescription("宫格视图").performSemanticsAction(SemanticsActions.OnClick)
+        verifyTrashPages("trashFiles", FileSortMode.ORIGINAL)
+        compose.onNode(list).performScrollToIndex(204)
+        compose.onNodeWithText("trash-001.txt").assertIsDisplayed()
+    }
+
+    @Test fun zRestoringTheLastPageAndDeletingAcrossPagesUpdatesTotalsAndSelection() {
+        openTrash(); mode("trash-mutation")
+        val all = expected("trashFiles", FileSortMode.ORIGINAL)
+        moreTrash(); awaitTrash(all.take(200)); moreTrash(); awaitTrash(all)
+        val restored = all.takeLast(5).toSet()
+        onMain { restored.forEach { model.toggleNodeSelection(true, it) }; model.restoreSelectedNodes() }
+        val remaining = all.filterNot { it in restored }
+        awaitTrash(remaining.take(100), 200)
+        assertFalse(trash.isBatchActing)
+        assertTrue(trash.selectedNodeIds.isEmpty())
+        assertEquals(1, trash.paging.loadedPage)
+        assertEquals(2, trash.paging.totalPages)
+        moreTrash(); awaitTrash(remaining, 200)
+        assertNull(trash.paging.nextPage)
+        val deleted = setOf(remaining.first(), remaining.last())
+        onMain { deleted.forEach { model.toggleNodeSelection(true, it) }; model.permanentlyDeleteSelectedNodes() }
+        val expected = remaining.filterNot { it in deleted }
+        awaitTrash(expected.take(100), 198)
+        assertFalse(trash.isBatchActing)
+        assertTrue(trash.selectedNodeIds.isEmpty())
+        assertEquals(1, trash.paging.loadedPage)
+        moreTrash(); awaitTrash(expected, 198)
+        assertNull(trash.paging.nextPage)
+        assertEquals(198, trashIds.toSet().size)
     }
 }

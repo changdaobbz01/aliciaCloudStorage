@@ -10,6 +10,9 @@ data class DirectoryPaging(
     val nextPage: Int? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    val loadedPage: Int = 0,
+    val totalItems: Int? = null,
+    val totalPages: Int? = null,
 )
 
 internal data class FileQueryIdentity(
@@ -28,7 +31,7 @@ internal data class FileQueryIdentity(
         keyword.isBlank() && filter == StorageNodeFilter.ALL
 }
 
-internal data class CachedDirectory(val items: List<StorageNode>, val nextPage: Int?)
+internal data class CachedDirectory(val items: List<StorageNode>, val paging: DirectoryPaging)
 
 internal data class TrashQueryIdentity(
     val keyword: String,
@@ -67,7 +70,7 @@ internal fun ExplorerUiState.clearSearch(cached: CachedDirectory?, hadSubmittedS
     submittedKeyword = "",
     searchScope = if (category == null) FileSearchScope.CURRENT_FOLDER else FileSearchScope.GLOBAL,
     items = if (hadSubmittedSearch) cached?.items.orEmpty() else items,
-    paging = if (hadSubmittedSearch) DirectoryPaging(cached?.nextPage) else paging,
+    paging = if (hadSubmittedSearch) cached?.paging ?: DirectoryPaging() else paging,
     hasLoadedFolder = if (hadSubmittedSearch) cached != null else hasLoadedFolder,
     loading = hadSubmittedSearch && cached == null,
     error = null,
@@ -88,7 +91,7 @@ internal fun ExplorerUiState.browseDirectory(
     category = null,
     searchScope = FileSearchScope.CURRENT_FOLDER,
     items = cached?.items.orEmpty(),
-    paging = DirectoryPaging(cached?.nextPage),
+    paging = cached?.paging ?: DirectoryPaging(),
     hasLoadedFolder = cached != null,
     loading = cached == null,
     error = null,
@@ -96,13 +99,17 @@ internal fun ExplorerUiState.browseDirectory(
     highlightedNodeId = highlight,
 )
 
-internal fun ExplorerUiState.withFilePage(page: StorageNodePage): ExplorerUiState {
+internal fun ExplorerUiState.withFilePage(page: StorageNodePage): ExplorerUiState = withPage(page)
+
+internal fun ExplorerUiState.withTrashPage(page: StorageNodePage): ExplorerUiState = withPage(page)
+
+private fun ExplorerUiState.withPage(page: StorageNodePage): ExplorerUiState {
     val loadedItems = if (page.page == 1) page.items else (items + page.items).distinctBy { it.id }
     val visibleIds = loadedItems.mapTo(hashSetOf()) { it.id }
     val nextPage = if (page.page < page.totalPages) page.page + 1 else null
     return copy(
         items = loadedItems,
-        paging = DirectoryPaging(nextPage),
+        paging = DirectoryPaging(nextPage, loadedPage = page.page, totalItems = page.totalItems, totalPages = page.totalPages),
         loading = false,
         hasLoadedFolder = true,
         error = null,

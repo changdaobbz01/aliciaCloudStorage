@@ -248,6 +248,8 @@ class AliciaRepository(
         token: String,
         keyword: String,
         filter: StorageNodeFilter,
+        page: Int = 1,
+        size: Int = 100,
         sortBy: String = "deletedAt",
         sortDirection: String = "desc",
     ): StorageNodePage =
@@ -256,8 +258,8 @@ class AliciaRepository(
                 authorization = authorization(token),
                 keyword = keyword.trim().takeIf { it.isNotEmpty() },
                 type = filter.takeUnless { it == StorageNodeFilter.ALL }?.name,
-                page = 1,
-                size = 100,
+                page = page,
+                size = size,
                 sortBy = sortBy,
                 sortDirection = sortDirection,
             )

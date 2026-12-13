@@ -86,7 +86,7 @@ class ExplorerRequestPolicyTest {
 
         val last = second.withFilePage(page(3, 9))
         assertEquals(listOf(12L, 11L, 10L, 9L), last.items.map { it.id })
-        assertEquals(DirectoryPaging(), last.paging)
+        assertEquals(DirectoryPaging(loadedPage = 3, totalItems = 5, totalPages = 3), last.paging)
     }
 
     @Test
@@ -110,7 +110,7 @@ class ExplorerRequestPolicyTest {
             assertEquals(3, second.paging.nextPage)
             val last = second.withFilePage(page(3, 8))
             assertEquals(listOf(12L, 11L, 10L, 9L, 8L), last.items.map { it.id })
-            assertEquals(DirectoryPaging(), last.paging)
+            assertEquals(DirectoryPaging(loadedPage = 3, totalItems = 5, totalPages = 3), last.paging)
             assertFalse(last.fileQueryIdentity().canPopulateDirectoryCache)
         }
     }
@@ -170,6 +170,33 @@ class ExplorerRequestPolicyTest {
             assertEquals(null, last.paging.nextPage)
             assertFalse(last.fileQueryIdentity().canPopulateDirectoryCache)
         }
+    }
+
+    @Test fun `trash append tracks totals and retains selection and clears old page on query changes`() {
+        val first = ExplorerUiState(filter = StorageNodeFilter.FILE).withTrashPage(page(1, 12, 11))
+            .copy(selectedNodeIds = setOf(12L))
+        val last = first.withTrashPage(page(2, 10, 9)).withTrashPage(page(3, 8))
+        assertEquals(listOf(12L, 11L, 10L, 9L, 8L), last.items.map { it.id })
+        assertEquals(setOf(12L), last.selectedNodeIds)
+        assertEquals(5, last.paging.totalItems)
+        assertEquals(3, last.paging.loadedPage)
+        assertEquals(null, last.paging.nextPage)
+        val reset = last.copy(filter = StorageNodeFilter.FOLDER).restartQuery()
+        assertTrue(reset.items.isEmpty())
+        assertTrue(reset.selectedNodeIds.isEmpty())
+        assertEquals(null, reset.paging.totalItems)
+        val afterMutation = last.withTrashPage(page(1, 10))
+        assertTrue(afterMutation.selectedNodeIds.isEmpty())
+        assertEquals(listOf(10L), afterMutation.items.map { it.id })
+        assertEquals(1, afterMutation.paging.loadedPage)
+    }
+
+    @Test fun `directory cache preserves the accepted page metadata`() {
+        val accepted = ExplorerUiState().withFilePage(page(1, 12, 11))
+        val cached = CachedDirectory(accepted.items, accepted.paging)
+        val restored = ExplorerUiState().browseDirectory(7L, emptyList(), cached)
+        assertEquals(accepted.paging, restored.paging)
+        assertEquals(accepted.items, restored.items)
     }
 
     private fun page(number: Int, vararg ids: Long): StorageNodePage = StorageNodePage(

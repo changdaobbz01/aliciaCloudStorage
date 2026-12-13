@@ -668,7 +668,7 @@ private fun MainShell(
                 baseUrl = uiState.baseUrl,
                 authToken = uiState.authToken.orEmpty(),
                 onRefresh = viewModel::refreshCurrentTab,
-                onLoadMore = viewModel::loadMoreFiles,
+                onLoadMore = { if (isTrashMode) viewModel.loadMoreTrash() else viewModel.loadMoreFiles() },
                 onApplySort = { mode -> viewModel.applyFileSort(isTrashMode, mode) },
                 onSwitchTrash = { trash -> viewModel.selectTab(if (trash) AppTab.TRASH else AppTab.FILES) },
                 onKeywordChange = { value ->
