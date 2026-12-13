@@ -24,12 +24,10 @@ import com.alicia.cloudstorage.phone.normalizeConfiguredBaseUrl
 import com.alicia.cloudstorage.phone.data.AliciaRepository
 import com.alicia.cloudstorage.phone.data.ApiException
 import com.alicia.cloudstorage.phone.data.AppTab
-import com.alicia.cloudstorage.phone.data.DriveOverview
 import com.alicia.cloudstorage.phone.data.FolderCrumb
 import com.alicia.cloudstorage.phone.data.ClipboardShareReceipt
 import com.alicia.cloudstorage.phone.data.LoginResponse
 import com.alicia.cloudstorage.phone.data.SessionStore
-import com.alicia.cloudstorage.phone.data.ShareLinkDetailResponse
 import com.alicia.cloudstorage.phone.data.ShareLinkStatusResponse
 import com.alicia.cloudstorage.phone.data.StorageFileCategory
 import com.alicia.cloudstorage.phone.data.StorageNode
@@ -39,7 +37,6 @@ import com.alicia.cloudstorage.phone.data.TransferHistoryPersistence
 import com.alicia.cloudstorage.phone.data.TransferHistoryStore
 import com.alicia.cloudstorage.phone.data.MultipartUpload
 import com.alicia.cloudstorage.phone.data.TransferProgress
-import com.alicia.cloudstorage.phone.data.UsageHistoryPoint
 import com.alicia.cloudstorage.phone.data.User
 import com.alicia.cloudstorage.phone.data.UserRole
 import com.alicia.cloudstorage.phone.data.isAdmin
@@ -67,14 +64,9 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
-private const val MAX_TEXT_PREVIEW_BYTES = 2L * 1024 * 1024
 private const val BYTES_PER_GIB = 1024L * 1024 * 1024
 private const val MAX_TRANSFER_HISTORY = 600
 private const val MIN_GLOBAL_LOADING_MILLIS = 420L
@@ -82,176 +74,8 @@ private const val MIN_BOOT_SPLASH_MILLIS = 850L
 private const val MAX_UPLOAD_BATCH_FILES = 500
 private const val MAX_FOLDER_UPLOAD_DIRECTORIES = 500
 
-private val PREVIEWABLE_TEXT_EXTENSIONS = setOf(
-    "txt",
-    "md",
-    "csv",
-    "tsv",
-    "log",
-    "json",
-    "xml",
-    "yaml",
-    "yml",
-)
-
-private val defaultBreadCrumbs = listOf(FolderCrumb(id = null, label = "根目录"))
-
-private data class AuthSession(
-    val token: String,
-    val refreshToken: String?,
-    val baseUrl: String,
-)
-
-enum class PreviewKind {
-    IMAGE,
-    TEXT,
-    PDF,
-    VIDEO,
-    AUDIO,
-}
-
-enum class FileSearchScope {
-    CURRENT_FOLDER,
-    GLOBAL,
-}
 
 private data class TransferSpeedSample(val timeMillis: Long, val bytes: Long, val rate: Long? = null)
-data class FilePreviewState(
-    val visible: Boolean = false,
-    val loading: Boolean = false,
-    val fileName: String = "",
-    val kind: PreviewKind? = null,
-    val textContent: String = "",
-    val previewUrl: String? = null,
-    val localFilePath: String? = null,
-    val error: String? = null,
-)
-
-data class HomeUiState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val overview: DriveOverview? = null,
-    val usageHistory: List<UsageHistoryPoint> = emptyList(),
-    val recentNodes: List<StorageNode> = emptyList(),
-)
-
-data class ExplorerUiState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val items: List<StorageNode> = emptyList(),
-    val hasLoadedFolder: Boolean = false,
-    val paging: DirectoryPaging = DirectoryPaging(),
-    val sortMode: FileSortMode = FileSortMode.ORIGINAL,
-    val keyword: String = "",
-    val submittedKeyword: String = "",
-    val searchScope: FileSearchScope = FileSearchScope.CURRENT_FOLDER,
-    val filter: StorageNodeFilter = StorageNodeFilter.ALL,
-    val category: StorageFileCategory? = null,
-    val currentFolderId: Long? = null,
-    val breadcrumbs: List<FolderCrumb> = defaultBreadCrumbs,
-    val isUploading: Boolean = false,
-    val isCreatingFolder: Boolean = false,
-    val actionNodeId: Long? = null,
-    val selectedNodeIds: Set<Long> = emptySet(),
-    val highlightedNodeId: Long? = null,
-    val isBatchActing: Boolean = false,
-    val renameTarget: StorageNode? = null,
-    val renameSubmitting: Boolean = false,
-    val renameError: String? = null,
-    val moveTargetFolders: List<StorageNode> = emptyList(),
-    val moveTargetLoading: Boolean = false,
-)
-
-data class TeamUiState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val users: List<User> = emptyList(),
-    val isCreatingUser: Boolean = false,
-    val quotaUserId: Long? = null,
-    val passwordUserId: Long? = null,
-)
-
-data class AppUpdateState(
-    val currentVersionName: String,
-    val latestVersionName: String,
-    val releaseNotes: String,
-    val downloadUrl: String,
-    val downloading: Boolean = false,
-    val downloadProgress: Int? = null,
-)
-
-data class VersionUpdateUiState(
-    val currentVersionName: String = BuildConfig.VERSION_NAME,
-    val latestVersionName: String? = null,
-    val releaseNotes: String = "",
-    val downloadUrl: String? = null,
-    val checking: Boolean = false,
-    val updateAvailable: Boolean = false,
-    val downloading: Boolean = false,
-    val downloadProgress: Int? = null,
-)
-
-enum class IncomingShareSource {
-    CLIPBOARD,
-    DEEP_LINK,
-    SEARCH_INPUT,
-}
-
-data class IncomingSharePromptState(
-    val shareCode: String,
-    val clipboardFingerprint: String? = null,
-)
-
-data class IncomingShareUiState(
-    val prompt: IncomingSharePromptState? = null,
-    val activeShareCode: String? = null,
-    val clipboardFingerprint: String? = null,
-    val source: IncomingShareSource? = null,
-    val statusLoading: Boolean = false,
-    val detailLoading: Boolean = false,
-    val passwordChecking: Boolean = false,
-    val saving: Boolean = false,
-    val expandedFolderIds: Set<Long> = emptySet(),
-    val selectedNodeIds: Set<Long> = emptySet(),
-    val saveTargetPickerOpen: Boolean = false,
-    val saveTargetFolders: List<StorageNode> = emptyList(),
-    val saveTargetLoading: Boolean = false,
-    val saveTargetParentId: Long? = null,
-    val loginPromptDismissed: Boolean = false,
-    val status: ShareLinkStatusResponse? = null,
-    val detail: ShareLinkDetailResponse? = null,
-    val shareAccessToken: String? = null,
-    val passwordError: String? = null,
-    val error: String? = null,
-)
-
-data class AppUiState(
-    val isBooting: Boolean = true,
-    val isSubmittingLogin: Boolean = false,
-    val isSendingRegistrationCode: Boolean = false,
-    val isSubmittingRegistration: Boolean = false,
-    val isManualRefreshing: Boolean = false,
-    val isRefreshingUser: Boolean = false,
-    val isUpdatingProfile: Boolean = false,
-    val isUpdatingAvatar: Boolean = false,
-    val isChangingPassword: Boolean = false,
-    val baseUrl: String = BuildConfig.DEFAULT_API_BASE_URL,
-    val authToken: String? = null,
-    val refreshToken: String? = null,
-    val currentUser: User? = null,
-    val selectedTab: AppTab = AppTab.HOME,
-    val home: HomeUiState = HomeUiState(),
-    val files: ExplorerUiState = ExplorerUiState(),
-    val trash: ExplorerUiState = ExplorerUiState(breadcrumbs = emptyList()),
-    val team: TeamUiState = TeamUiState(),
-    val preview: FilePreviewState = FilePreviewState(),
-    val appUpdate: AppUpdateState? = null,
-    val versionUpdate: VersionUpdateUiState = VersionUpdateUiState(),
-    val incomingShare: IncomingShareUiState = IncomingShareUiState(),
-    val transfers: List<TransferTask> = emptyList(),
-    val transferPanelOpen: Boolean = false,
-    val transferPanelTab: TransferPanelTab = TransferPanelTab.DOWNLOADS,
-)
 
 class MainViewModel internal constructor(
     private val repository: AliciaRepository,
@@ -3569,21 +3393,6 @@ class MainViewModel internal constructor(
         }
     }
 
-    private fun resolvePreviewKind(node: StorageNode): PreviewKind? {
-        val mimeType = node.mimeType?.lowercase().orEmpty()
-        val extension = node.extension?.lowercase().orEmpty()
-
-        return when {
-            mimeType.startsWith("image/") -> PreviewKind.IMAGE
-            mimeType == "application/pdf" || extension == "pdf" -> PreviewKind.PDF
-            mimeType.startsWith("video/") -> PreviewKind.VIDEO
-            mimeType.startsWith("audio/") -> PreviewKind.AUDIO
-            mimeType.startsWith("text/") -> PreviewKind.TEXT
-            extension in PREVIEWABLE_TEXT_EXTENSIONS -> PreviewKind.TEXT
-            else -> null
-        }
-    }
-
     private fun clearPreviewArtifacts() {
         currentPreviewCacheFile?.takeIf(File::exists)?.delete()
         currentPreviewCacheFile = null
@@ -3601,48 +3410,6 @@ class MainViewModel internal constructor(
         shareTargetJob?.cancel()
         shareTargetJob = null
     }
-
-    private fun decodePreviewText(bytes: ByteArray, contentType: String?): String {
-        val charsetNames = buildList {
-            detectBomCharset(bytes)?.let(::add)
-            extractCharsetName(contentType)?.let(::add)
-            add(StandardCharsets.UTF_8.name())
-            add("GB18030")
-            add(StandardCharsets.UTF_16LE.name())
-            add(StandardCharsets.UTF_16BE.name())
-        }.distinct()
-
-        for (charsetName in charsetNames) {
-            val charset = runCatching { Charset.forName(charsetName) }.getOrNull() ?: continue
-            val decoded = runCatching { decodeStrict(bytes, charset) }.getOrNull() ?: continue
-            return decoded.removePrefix("\uFEFF")
-        }
-
-        return bytes.toString(StandardCharsets.UTF_8).removePrefix("\uFEFF")
-    }
-
-    private fun extractCharsetName(contentType: String?): String? =
-        contentType
-            ?.split(';')
-            ?.map(String::trim)
-            ?.firstOrNull { it.startsWith("charset=", ignoreCase = true) }
-            ?.substringAfter('=')
-            ?.takeIf(String::isNotBlank)
-
-    private fun detectBomCharset(bytes: ByteArray): String? = when {
-        bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> StandardCharsets.UTF_8.name()
-        bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> StandardCharsets.UTF_16LE.name()
-        bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> StandardCharsets.UTF_16BE.name()
-        else -> null
-    }
-
-    private fun decodeStrict(bytes: ByteArray, charset: Charset): String =
-        charset
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
 
     private fun openShareFromSearchInput(input: String): Boolean {
         val shareCode = ShareLinkParser.findShareCodeInText(input, uiState.value.baseUrl) ?: return false
