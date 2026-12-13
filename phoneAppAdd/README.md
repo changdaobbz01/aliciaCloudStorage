@@ -143,6 +143,8 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 共享颜色与主题位于 `ui/AliciaTheme.kt`，表单、选项按钮和卡片描边位于 `ui/AddControls.kt`，已确认的图标资源映射与绘制入口位于 `ui/AliciaIcons.kt`。文件列表继续由 `ui/FilesScreen.kt` 承载，查询与分页规则由 `ExplorerRequestPolicy.kt` 管理。修改单个页面时优先在对应模块内完成，并复用共享样式与资源。
 
+传输列表、筛选、日期分组和任务行位于 `ui/TransferScreen.kt`。任务类型与展示状态模型位于 `ui/TransferModels.kt`，进度、大小、速度文案和操作可用性集中在 `ui/TransferPresentation.kt`。页面通过原有回调接入 `MainViewModel`，上传／下载、分片恢复、暂停和取消仍由原执行逻辑处理；账号与服务地址的历史隔离继续由 `TransferHistoryCoordinator` 管理。
+
 ## 查询排序与分页
 
 文件列表、分类、类型筛选与回收站共用每页 100 项的追加加载和失败重试，选择可以跨已加载页面保留。文件列表与搜索的名称、日期和大小排序由服务端完成，界面按返回顺序展示。排序条件进入查询状态，切换时重新加载第一页并清空旧选择；旧页响应通过查询条件和请求代次校验，目录缓存随排序切换失效。综合排序沿用各接口默认值，文件按名称升序，回收站按删除时间降序。
@@ -165,4 +167,4 @@ python phoneAppAdd/scripts/search-paging/run.py --serial <ADB设备序列号>
 
 - 使用同一 Android release keystore 持续发版，保证后续 APK 可以平滑升级
 - 按新 UI 风格继续细化 PDF / 音视频内嵌预览
-- 补充分类和回收站分页，以及离线缓存和分类统计
+- 按实际使用需求评估离线缓存和分类统计

@@ -113,9 +113,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -169,13 +166,6 @@ private data class PendingAiComposerAttachment(
     val name: String,
     val kind: LocalUploadSelectionKind,
 )
-
-private enum class TransferStatusFilter {
-    ALL,
-    FINISHED,
-    RUNNING,
-    FAILED,
-}
 
 internal enum class MePage {
     MAIN,
@@ -1938,123 +1928,6 @@ private fun SelectionIndicator(
 }
 
 @Composable
-internal fun TransferScreen(
-    paddingValues: PaddingValues,
-    tasks: List<TransferTask>,
-    selectedTab: TransferPanelTab,
-    onTab: (TransferPanelTab) -> Unit,
-    onCancel: (Long) -> Unit,
-    onRetry: (Long) -> Unit,
-    onTogglePause: (Long) -> Unit,
-) {
-    var statusFilter by rememberSaveable(selectedTab) { mutableStateOf(TransferStatusFilter.ALL) }
-    var lastRetryId by rememberSaveable(selectedTab) { mutableStateOf<Long?>(null) }
-    val narrow = LocalConfiguration.current.screenWidthDp < 360
-    val pageInset = if (narrow) 12.dp else 19.dp
-    val rowInset = if (narrow) 12.dp else 14.dp
-    val tabTasks = tasks.filter {
-        when (selectedTab) {
-            TransferPanelTab.DOWNLOADS -> it.kind == TransferKind.DOWNLOAD
-            TransferPanelTab.UPLOADS -> it.kind == TransferKind.UPLOAD
-        }
-    }
-    val visibleTasks = tabTasks.filter { task ->
-        when (statusFilter) {
-            TransferStatusFilter.ALL -> true
-            TransferStatusFilter.FINISHED -> task.status == TransferStatus.COMPLETED
-            TransferStatusFilter.RUNNING -> task.isTransferActive()
-            TransferStatusFilter.FAILED -> task.status == TransferStatus.FAILED
-        }
-    }
-    val groupedTasks = visibleTasks.groupBy(::transferDayLabel)
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(paddingValues)
-            .background(ScreenBackground),
-        contentPadding = PaddingValues(start = pageInset, top = 22.dp, end = pageInset, bottom = 126.dp),
-    ) {
-        item {
-            Text("传输列表", modifier = Modifier.padding(bottom = 14.dp), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
-        }
-        item {
-            TransferTabBar(selectedTab = selectedTab, onTab = onTab)
-        }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 15.dp)) {
-                item { TransferStatusButton("全部", statusFilter == TransferStatusFilter.ALL) { statusFilter = TransferStatusFilter.ALL } }
-                item { TransferStatusButton("已完成", statusFilter == TransferStatusFilter.FINISHED) { statusFilter = TransferStatusFilter.FINISHED } }
-                item { TransferStatusButton("进行中", statusFilter == TransferStatusFilter.RUNNING) { statusFilter = TransferStatusFilter.RUNNING } }
-                item { TransferStatusButton("失败", statusFilter == TransferStatusFilter.FAILED) { statusFilter = TransferStatusFilter.FAILED } }
-            }
-        }
-        if (visibleTasks.isEmpty()) {
-            item {
-                Spacer(Modifier.height(16.dp))
-                TransferEmptyState(
-                    when (statusFilter) {
-                        TransferStatusFilter.ALL -> if (selectedTab == TransferPanelTab.DOWNLOADS) "暂无下载任务" else "暂无上传任务"
-                        TransferStatusFilter.FINISHED -> "暂无已完成任务"
-                        TransferStatusFilter.RUNNING -> "暂无进行中的任务"
-                        TransferStatusFilter.FAILED -> if (tabTasks.any { task -> task.id == lastRetryId && task.isTransferActive() }) {
-                            "已开始重试，可在「进行中」查看"
-                        } else {
-                            "暂无失败任务"
-                        }
-                    },
-                )
-            }
-        } else {
-            groupedTasks.forEach { (label, group) ->
-                item {
-                    Text(label, modifier = Modifier.padding(top = 14.dp, bottom = 11.dp), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                itemsIndexed(group, key = { _, task -> task.id }) { index, task ->
-                    TransferTaskCard(
-                        task = task,
-                        first = index == 0,
-                        last = index == group.lastIndex,
-                        inset = rowInset,
-                        onCancel = { onCancel(task.id) },
-                        onRetry = {
-                            lastRetryId = task.id
-                            onRetry(task.id)
-                        },
-                        onTogglePause = { onTogglePause(task.id) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransferTabBar(
-    selectedTab: TransferPanelTab,
-    onTab: (TransferPanelTab) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        UnderlineTabButton(
-            label = "上传",
-            selected = selectedTab == TransferPanelTab.UPLOADS,
-            onClick = { onTab(TransferPanelTab.UPLOADS) },
-        )
-        UnderlineTabButton(
-            label = "下载",
-            selected = selectedTab == TransferPanelTab.DOWNLOADS,
-            onClick = { onTab(TransferPanelTab.DOWNLOADS) },
-        )
-    }
-}
-
-@Composable
 internal fun UnderlineTabButton(
     label: String,
     selected: Boolean,
@@ -2077,45 +1950,6 @@ internal fun UnderlineTabButton(
                 .clip(RoundedCornerShape(999.dp))
                 .background(if (selected) PrimaryBlueDeep else Color.Transparent),
         )
-    }
-}
-
-@Composable
-private fun TransferStatusButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(9.dp)
-    Box(
-        modifier = Modifier
-            .height(32.dp)
-            .clip(shape)
-            .background(if (selected) AliciaDesign.OutlinedSelection else AliciaDesign.Neutral)
-            .then(if (selected) Modifier.border(1.dp, AliciaDesign.OutlinedSelectionLine, shape) else Modifier)
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = if (selected) PrimaryBlueDeep else Ink,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-@Composable
-private fun TransferEmptyState(message: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 74.dp)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(message, color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -3441,121 +3275,6 @@ private fun AdminFormDialog(
     }
 }
 
-@Composable
-private fun TransferTaskCard(
-    task: TransferTask,
-    first: Boolean,
-    last: Boolean,
-    inset: Dp,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit,
-    onTogglePause: () -> Unit,
-) {
-    val failed = task.status == TransferStatus.FAILED
-    val active = task.status == TransferStatus.RUNNING
-    val shape = groupedCardShape(first, last)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(PanelWhite)
-            .groupedCardOutline(first, last)
-            .padding(horizontal = inset),
-    ) {
-        if (!first) {
-            Spacer(
-                Modifier.fillMaxWidth().padding(start = 57.dp, end = 36.dp)
-                    .height(1.dp).background(SoftLine),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 69.dp).padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TransferTaskThumbnail(task)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    task.title,
-                    color = Ink,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (failed) {
-                        Text("失败", color = Danger, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                        Text(
-                            task.errorMessage?.takeIf { it.isNotBlank() }?.let { "· $it" } ?: "",
-                            modifier = Modifier.weight(1f), color = Muted, fontSize = 11.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (task.kind == TransferKind.DOWNLOAD || task.canRetryUpload) {
-                            TransferRowAction(if (task.cancelPending) "重试取消" else "重试", ReferenceAsset.RetryBlue, onRetry)
-                        }
-                    } else if (active) {
-                        val detail = when {
-                            task.cancelPending -> "等待取消"
-                            task.paused -> "已暂停"
-                            task.bytesPerSecond != null -> "${formatBytes(task.bytesPerSecond).replace(".0 ", " ")}/s"
-                            else -> "进行中"
-                        }
-                        Text(
-                            text = buildAnnotatedString {
-                                append(transferBytesLabel(task, compact = true))
-                                append(" · ")
-                                withStyle(SpanStyle(
-                                    color = if (task.paused) Muted else Ink,
-                                    fontWeight = if (task.paused) FontWeight.Normal else FontWeight.SemiBold,
-                                )) { append(detail) }
-                            },
-                            modifier = Modifier.weight(1f),
-                            color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!task.cancelPending) TransferRowAction(
-                            label = if (task.paused) "继续" else "暂停",
-                            asset = if (task.paused) ReferenceAsset.PlayBlack else ReferenceAsset.PauseBlack,
-                            onClick = onTogglePause,
-                        )
-                    } else {
-                        Text(
-                            transferBytesLabel(task), modifier = Modifier.weight(1f),
-                            color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(transferStatusLabel(task.status), color = Muted, fontSize = 11.sp)
-                    }
-                }
-                TransferProgressBar(
-                    progress = transferProgressFraction(task),
-                    modifier = Modifier.fillMaxWidth(),
-                    color = if (failed || task.paused || task.status == TransferStatus.CANCELED) AliciaDesign.InactiveProgress else PrimaryBlueDeep,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .noRippleClickable(enabled = !task.cancelPending && (task.isTransferActive() || task.canRetryUpload), onClick = onCancel),
-                contentAlignment = Alignment.Center,
-            ) {
-                ReferenceIcon(
-                    ReferenceAsset.MoreBlack,
-                    contentDescription = if (task.isTransferActive() || task.canRetryUpload) "取消任务" else "任务操作",
-                    modifier = Modifier.size(19.dp),
-                    opacity = if (task.isTransferActive() || task.canRetryUpload) 1f else 0.62f,
-                )
-            }
-        }
-    }
-}
-
 private val GroupedCardCorner = 18.dp
 
 internal fun groupedCardShape(first: Boolean, last: Boolean) = RoundedCornerShape(
@@ -3581,80 +3300,6 @@ internal fun Modifier.groupedCardOutline(first: Boolean, last: Boolean): Modifie
             cornerRadius = CornerRadius(radius - inset),
             style = Stroke(strokeWidth),
         )
-    }
-}
-
-@Composable
-private fun TransferTaskThumbnail(task: TransferTask) {
-    val extension = task.title.substringAfterLast('.', "").lowercase()
-    val previewUri = (task.sourceUri ?: task.destinationUri).takeIf {
-        extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
-    }
-    Box(
-        modifier = Modifier.size(45.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (previewUri != null) {
-            SubcomposeAsyncImage(
-                model = previewUri,
-                contentDescription = task.title,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(9.dp)),
-                contentScale = ContentScale.Crop,
-                loading = { TransferTaskFallback(task) },
-                error = { TransferTaskFallback(task) },
-            )
-        } else {
-            TransferTaskFallback(task)
-        }
-    }
-}
-
-@Composable
-private fun TransferTaskFallback(task: TransferTask) {
-    ReferenceIcon(
-        asset = transferTaskReferenceAsset(task),
-        contentDescription = null,
-        modifier = Modifier.size(34.dp),
-    )
-}
-
-@Composable
-internal fun TransferProgressBar(
-    progress: Float,
-    modifier: Modifier = Modifier,
-    color: Color = PrimaryBlueDeep,
-    track: Color = AliciaDesign.Neutral,
-    height: Dp = 4.dp,
-) {
-    Box(
-        modifier = modifier
-            .height(height)
-            .clip(RoundedCornerShape(999.dp))
-            .background(track),
-    ) {
-        if (progress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(color),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TransferRowAction(label: String, asset: ReferenceAsset, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.noRippleClickable(onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ReferenceIcon(asset, contentDescription = null, modifier = Modifier.size(13.dp), tint = PrimaryBlueDeep)
-        Text(label, color = PrimaryBlueDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -4625,72 +4270,6 @@ private fun AiChatFileResult.toStorageNodeOrNull(): StorageNode? {
         updatedAt = updatedAt.orEmpty(),
         deletedAt = null,
     )
-}
-
-internal fun TransferTask.isTransferActive(): Boolean =
-    status == TransferStatus.QUEUED ||
-        status == TransferStatus.PREPARING ||
-        status == TransferStatus.RUNNING
-
-private fun transferStatusLabel(status: TransferStatus): String =
-    when (status) {
-        TransferStatus.QUEUED -> "等待中"
-        TransferStatus.PREPARING -> "准备中"
-        TransferStatus.RUNNING -> "传输中"
-        TransferStatus.COMPLETED -> "已完成"
-        TransferStatus.FAILED -> "失败"
-        TransferStatus.CANCELED -> "已取消"
-    }
-
-private fun transferTaskReferenceAsset(task: TransferTask): ReferenceAsset {
-    val extension = task.title.substringAfterLast('.', "").lowercase()
-    return when {
-        task.itemKind == TransferItemKind.ARCHIVE -> ReferenceAsset.ArchiveColor
-        extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif") -> ReferenceAsset.PhotoColor
-        extension in setOf("mp4", "mov", "mkv", "avi", "webm", "m4v") -> ReferenceAsset.VideoColor
-        extension in setOf("mp3", "wav", "flac", "aac", "m4a", "ogg") -> ReferenceAsset.AudioColor
-        extension in setOf("zip", "rar", "7z", "tar", "gz") -> ReferenceAsset.ArchiveColor
-        else -> ReferenceAsset.DocumentColor
-    }
-}
-
-internal fun transferProgressFraction(task: TransferTask): Float {
-    if (task.status == TransferStatus.COMPLETED) return 1f
-    task.progressPercent?.let { return (it / 100f).coerceIn(0f, 1f) }
-    val total = task.totalBytes ?: return 0f
-    if (total <= 0L) return 0f
-    return (task.transferredBytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-}
-
-private fun transferDayLabel(task: TransferTask): String {
-    val ageMillis = (System.currentTimeMillis() - task.createdAtMillis).coerceAtLeast(0L)
-    return when {
-        ageMillis < 24L * 60L * 60L * 1000L -> "今天"
-        ageMillis < 48L * 60L * 60L * 1000L -> "昨天"
-        else -> "更早"
-    }
-}
-
-private fun transferBytesLabel(task: TransferTask, compact: Boolean = false): String {
-    val totalBytes = task.totalBytes?.takeIf { it > 0L }
-    val transferredBytes = when {
-        task.status == TransferStatus.COMPLETED && totalBytes != null -> totalBytes
-        else -> task.transferredBytes.coerceAtLeast(0L)
-    }
-    return when {
-        totalBytes != null -> {
-            val transferred = formatBytes(transferredBytes)
-            val total = formatBytes(totalBytes)
-            if (compact && transferred.substringAfterLast(' ') == total.substringAfterLast(' ')) {
-                "${transferred.substringBeforeLast(' ')}/$total"
-            } else {
-                "$transferred / $total"
-            }
-        }
-        task.progressPercent != null -> "${task.progressPercent}%"
-        transferredBytes > 0L -> formatBytes(transferredBytes)
-        else -> "等待传输"
-    }
 }
 
 private fun suggestedArchiveName(
