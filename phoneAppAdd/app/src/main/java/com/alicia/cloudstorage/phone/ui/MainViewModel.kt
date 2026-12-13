@@ -96,9 +96,6 @@ class MainViewModel internal constructor(
     val messages = _messages.asSharedFlow()
     private val fileDirectoryCache = mutableMapOf<Long?, CachedDirectory>()
     private var dismissedUpdateVersionName: String? = null
-    private var currentPreviewCacheFile: File? = null
-    private var previewRequestGeneration = 0L
-    private var previewJob: Job? = null
     private var lastHandledClipboardShareCode: String? = null
     private var lastHandledClipboardFingerprint: String? = null
     private var lastHandledClipboardAtMillis: Long = 0L
@@ -127,6 +124,17 @@ class MainViewModel internal constructor(
         persistence = transferHistoryPersistence,
         scope = viewModelScope,
         maxHistory = MAX_TRANSFER_HISTORY,
+    )
+
+    private val previewCoordinator = PreviewCoordinator(
+        appContext = appContext,
+        repository = repository,
+        scope = viewModelScope,
+        uiState = _uiState,
+        authenticatedSession = ::authenticatedSession,
+        isSessionCurrent = { it.isCurrent() },
+        emitMessage = ::emitMessage,
+        handleError = ::handleError,
     )
 
     init {
@@ -2335,122 +2343,9 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun previewFile(node: StorageNode) {
-        val session = authenticatedSession() ?: return
-        val previewKind = resolvePreviewKind(node)
+    fun previewFile(node: StorageNode) = previewCoordinator.previewFile(node)
 
-        if (previewKind == null) {
-            emitMessage("当前文件类型暂不支持内置预览，请先下载。")
-            return
-        }
-
-        if (previewKind == PreviewKind.TEXT && node.size > MAX_TEXT_PREVIEW_BYTES) {
-            emitMessage("文本文件超过 2 MB，先下载查看会更稳。")
-            return
-        }
-
-        invalidatePreviewRequest()
-        _uiState.update { state ->
-            state.copy(
-                preview = FilePreviewState(
-                    visible = true,
-                    loading = true,
-                    fileName = node.name,
-                    kind = previewKind,
-                ),
-            )
-        }
-
-        val generation = previewRequestGeneration
-        fun isCurrentRequest() = generation == previewRequestGeneration &&
-            session.isCurrent() && uiState.value.preview.visible
-        previewJob = viewModelScope.launch {
-            var ownedCacheFile: File? = null
-            try {
-                val previewState = when (previewKind) {
-                    PreviewKind.TEXT -> {
-                        val file = repository.downloadFileViaSignedUrl(
-                            baseUrl = session.baseUrl,
-                            token = session.token,
-                            fileId = node.id,
-                        )
-                        FilePreviewState(
-                            visible = true,
-                            loading = false,
-                            fileName = file.fileName,
-                            kind = previewKind,
-                            textContent = decodePreviewText(file.bytes, file.contentType),
-                        )
-                    }
-
-                    PreviewKind.PDF -> {
-                        val previewFile = repository.cachePreviewFileViaSignedUrl(
-                            context = appContext,
-                            baseUrl = session.baseUrl,
-                            token = session.token,
-                            fileId = node.id,
-                        )
-                        ownedCacheFile = File(previewFile.localPath)
-                        FilePreviewState(
-                            visible = true,
-                            loading = false,
-                            fileName = previewFile.fileName,
-                            kind = previewKind,
-                            localFilePath = previewFile.localPath,
-                        )
-                    }
-
-                    PreviewKind.IMAGE,
-                    PreviewKind.VIDEO,
-                    PreviewKind.AUDIO,
-                    -> {
-                        val access = repository.fetchInlineFileAccessUrl(
-                            baseUrl = session.baseUrl,
-                            token = session.token,
-                            fileId = node.id,
-                        )
-                        FilePreviewState(
-                            visible = true,
-                            loading = false,
-                            fileName = access.fileName ?: node.name,
-                            kind = previewKind,
-                            previewUrl = access.url,
-                        )
-                    }
-                }
-                if (!isCurrentRequest()) return@launch
-                currentPreviewCacheFile = ownedCacheFile
-                ownedCacheFile = null
-                _uiState.update { state ->
-                    state.copy(preview = previewState)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (!isCurrentRequest()) return@launch
-                _uiState.update { state ->
-                    state.copy(
-                        preview = FilePreviewState(
-                            visible = true,
-                            loading = false,
-                            fileName = node.name,
-                            kind = previewKind,
-                            error = error.readableMessage(),
-                        ),
-                    )
-                }
-                handleError(error, emitUserMessage = false)
-            } finally {
-                ownedCacheFile?.delete()
-                if (generation == previewRequestGeneration) previewJob = null
-            }
-        }
-    }
-
-    fun closePreview() {
-        invalidatePreviewRequest()
-        _uiState.update { state -> state.copy(preview = FilePreviewState()) }
-    }
+    fun closePreview() = previewCoordinator.closePreview()
 
     fun dismissAppUpdate() {
         if (uiState.value.appUpdate?.downloading == true) return
@@ -3393,17 +3288,7 @@ class MainViewModel internal constructor(
         }
     }
 
-    private fun clearPreviewArtifacts() {
-        currentPreviewCacheFile?.takeIf(File::exists)?.delete()
-        currentPreviewCacheFile = null
-    }
-
-    private fun invalidatePreviewRequest() {
-        previewRequestGeneration += 1L
-        previewJob?.cancel()
-        previewJob = null
-        clearPreviewArtifacts()
-    }
+    private fun invalidatePreviewRequest() = previewCoordinator.invalidatePreviewRequest()
 
     private fun invalidateShareTargetRequest() {
         shareTargetRequestGeneration += 1L
