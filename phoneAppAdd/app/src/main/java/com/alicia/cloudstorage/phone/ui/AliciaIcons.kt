@@ -65,6 +65,7 @@ internal enum class ReferenceAsset(@DrawableRes val resId: Int) {
     CloudUploadBlue(R.drawable.ic_add_cloud_upload_blue),
     NewFolderBlue(R.drawable.ic_alicia_upload_new_folder),
     ShareBlack(R.drawable.ic_add_share_black),
+    ShareLinksBlue(R.drawable.ic_alicia_share_link),
     MoveBlack(R.drawable.ic_add_move_black),
     DeleteRed(R.drawable.ic_add_delete_red),
     PlusBlue(R.drawable.ic_alicia_action_add),

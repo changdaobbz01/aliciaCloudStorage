@@ -82,6 +82,7 @@ internal fun HeaderIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     diameter: Dp = 44.dp,
+    enabled: Boolean = true,
 ) {
     var spinRequest by remember(asset) { mutableIntStateOf(0) }
     val rotation = remember(asset) { Animatable(0f) }
@@ -102,7 +103,7 @@ internal fun HeaderIconButton(
         modifier = Modifier
             .size(diameter)
             .clip(RoundedCornerShape(14.dp))
-            .noRippleClickable {
+            .noRippleClickable(enabled = enabled) {
                 if (asset == ReferenceAsset.RefreshBlack) {
                     spinRequest += 1
                 }
@@ -119,6 +120,8 @@ internal fun HeaderIconButton(
                     .size(21.dp)
                     .rotate(rotation.value),
             )
+        } else if (asset == ReferenceAsset.ShareLinksBlue) {
+            ReferenceIcon(asset, contentDescription, Modifier.size(28.dp))
         } else {
             ReferenceIcon(
                 asset = asset,

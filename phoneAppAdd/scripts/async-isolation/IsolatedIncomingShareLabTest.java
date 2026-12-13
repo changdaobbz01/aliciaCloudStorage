@@ -28,7 +28,7 @@ class IsolatedIncomingShareLabTest {
   var dir=Files.createTempDirectory(root,"objects-");
   when(identity.requireAuthenticatedPrincipal(anyString())).thenAnswer(i->{
    String token=i.getArgument(0);
-   long id=switch(token){case "Bearer isolated-owner"->87L;case "Bearer isolated-receiver"->88L;case "Bearer isolated-other"->89L;default->throw new IllegalArgumentException("isolated fixture token required");};
+   long id=switch(token){case "Bearer isolated-owner"->87L;case "Bearer isolated-receiver"->88L;case "Bearer isolated-other"->89L;case "Bearer isolated-empty"->90L;default->throw new IllegalArgumentException("isolated fixture token required");};
    return new AuthenticatedPrincipal(new CurrentPrincipal(id,UserRole.USER),null);
   });
   when(accounts.requireAccount(anyLong())).thenAnswer(i->new StorageQuotaAccount(i.getArgument(0),UserRole.USER,1000000000L));

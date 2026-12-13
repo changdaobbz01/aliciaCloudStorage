@@ -8,7 +8,7 @@ import urllib.parse
 
 LAB=Path(os.environ['ALICIA_ASYNC_LAB']).resolve()
 LOCK=threading.RLock()
-ACTORS={'isolated-owner':87,'isolated-receiver':88,'isolated-other':89}
+ACTORS={'isolated-owner':87,'isolated-receiver':88,'isolated-other':89,'isolated-empty':90}
 GATES={}
 RECORDS=[]
 
@@ -65,7 +65,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.endswith('/logout'):code,body,headers=200,b'{"message":"logged out"}',[]
             else:
                 name=(payload.get('identifier') or payload.get('refreshToken','').removeprefix('refresh-') or 'receiver').split('@',1)[0]
-                if name not in ['owner','receiver','other']:name='receiver'
+                if name not in ['owner','receiver','other','empty']:name='receiver'
                 token='isolated-'+name
                 user=dict(id=ACTORS[token],phoneNumber=name,email=name+'@example.test',nickname=name,role='USER',status='ACTIVE',createdAt='2026-12-13T10:00:00',tokenVersion=0,appRoles={})
                 code,body,headers=200,json.dumps(dict(token=token,refreshToken='refresh-'+name,user=user)).encode(),[]

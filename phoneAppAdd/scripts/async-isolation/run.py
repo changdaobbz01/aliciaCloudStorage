@@ -23,6 +23,8 @@ if suite=='flows':cases=[('flows','IncomingShareFlowTest',6)]
 if suite=='home':cases=[('home','HomeIsolationTest',6)]
 if suite=='move-rename':cases=[('move-rename','MoveRenameIsolationTest',9)]
 if suite=='mutations':cases=[('mutations','FileMutationIsolationTest',14)]
+if suite=='manager':cases=[('manager','ShareManagementDeviceTest',13)]
+if suite=='regression':cases += [('flows','IncomingShareFlowTest',6),('home','HomeIsolationTest',6),('move-rename','MoveRenameIsolationTest',9),('mutations','FileMutationIsolationTest',14),('manager','ShareManagementDeviceTest',13)]
 try:
     assert (LAB/'ready').exists() and not (LAB/'stop').exists()
     apk=ROOT/'phoneAppAdd/app/build/outputs/apk'
@@ -33,7 +35,7 @@ try:
         if mode_arg not in [mode,'both']:continue
         h.device('shell','wm','size',size);h.device('shell','wm','density','480');time.sleep(1)
         for group,classes,count in cases:
-            if suite not in ['all','repro',group,'repro-'+group]:continue
+            if suite not in ['all','regression','repro',group,'repro-'+group]:continue
             name=label+'-'+group+'-'+mode
             try:
                 h.instrument(name,'com.alicia.cloudstorage.phone.ui.'+classes,count,['-e','asyncIsolation','true','-e','asyncWidth','410' if mode=='normal' else '320'])

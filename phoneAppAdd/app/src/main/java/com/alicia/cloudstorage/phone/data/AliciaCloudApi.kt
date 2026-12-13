@@ -267,6 +267,15 @@ interface AliciaCloudService {
         @Body payload: BatchNodePayload,
     ): Response<ResponseBody>
 
+    @GET("api/share-links/my")
+    suspend fun fetchMyShareLinks(@Header("Authorization") authorization: String): Response<List<ShareLinkSummaryResponse>>
+
+    @DELETE("api/share-links/{shareId}")
+    suspend fun revokeShareLink(
+        @Header("Authorization") authorization: String,
+        @Path("shareId") shareId: Long,
+    ): Response<ShareLinkSummaryResponse>
+
     @POST("api/share-links")
     suspend fun createShareLink(
         @Header("Authorization") authorization: String,

@@ -361,6 +361,7 @@ internal fun MainShell(
                 onRestoreSelected = viewModel::restoreSelectedNodes,
                 onDeleteSelectedForever = viewModel::permanentlyDeleteSelectedNodes,
                 showSelectionDock = !moveSheetOpen,
+                onManageShares = viewModel::openShareLinkManagement,
             )
 
             AppTab.TRANSFERS -> TransferScreen(

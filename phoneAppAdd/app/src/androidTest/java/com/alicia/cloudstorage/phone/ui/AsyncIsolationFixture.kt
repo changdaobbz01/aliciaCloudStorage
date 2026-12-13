@@ -83,7 +83,18 @@ abstract class AsyncIsolationFixture {
     }
     protected suspend fun objectPath(node:StorageNode,token:String=receiver)=Uri.parse(repo.fetchInlineFileAccessUrl(base,token,node.id).url).path!!
     protected fun previewFiles()=File(context.cacheDir,"preview-cache").listFiles()?.filter { it.name.startsWith("alicia-preview-") }?.toSet().orEmpty()
-    protected suspend fun nodes(token:String,parent:Long?=null,url:String=base)=repo.fetchStorageNodes(url,token,parent,"",StorageNodeFilter.ALL).items
+    protected suspend fun nodes(token:String,parent:Long?=null,url:String=base): List<StorageNode> {
+        val items = mutableListOf<StorageNode>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages) {
+            val response = repo.fetchStorageNodes(url,token,parent,"",StorageNodeFilter.ALL,page=page)
+            items.addAll(response.items)
+            totalPages = response.totalPages
+            page += 1
+        }
+        return items
+    }
     protected fun openShare(code:String=shareA.shareCode) {
         main { model.handleIncomingShareUri(Uri.parse("aliciacloud://share/$code")) }
         await { share.activeShareCode==code && share.detail!=null && !share.detailLoading };ready()

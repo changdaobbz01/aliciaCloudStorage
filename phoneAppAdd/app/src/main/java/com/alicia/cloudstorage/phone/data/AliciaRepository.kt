@@ -575,6 +575,14 @@ class AliciaRepository(
             )
             .requireBody(fallback = "批量彻底删除失败。")
 
+    suspend fun fetchMyShareLinks(baseUrl: String, token: String): List<ShareLinkSummaryResponse> =
+        serviceFactory.serviceFor(baseUrl).fetchMyShareLinks(authorization(token))
+            .requireBody(fallback = "加载分享链接失败。")
+
+    suspend fun revokeShareLink(baseUrl: String, token: String, shareId: Long): ShareLinkSummaryResponse =
+        serviceFactory.serviceFor(baseUrl).revokeShareLink(authorization(token), shareId)
+            .requireBody(fallback = "取消分享失败。")
+
     suspend fun createShareLink(
         baseUrl: String,
         token: String,

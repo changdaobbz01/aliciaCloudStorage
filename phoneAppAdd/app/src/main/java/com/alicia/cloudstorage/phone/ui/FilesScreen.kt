@@ -144,6 +144,7 @@ internal fun FilesScreen(
     onRestoreSelected: () -> Unit,
     onDeleteSelectedForever: () -> Unit,
     showSelectionDock: Boolean = true,
+    onManageShares: (() -> Unit)? = null,
 ) {
     val selectedCount = explorer.selectedNodeIds.size
     val narrow = LocalConfiguration.current.screenWidthDp < 360
@@ -181,6 +182,7 @@ internal fun FilesScreen(
                     title = title,
                     subtitle = if (trashMode) "管理已删除内容" else "文件、分类和批量操作",
                     onRefresh = onRefresh,
+                    onManageShares = if (trashMode) null else onManageShares,
                 )
             }
 
@@ -382,6 +384,7 @@ private fun FileHeader(
     title: String,
     subtitle: String,
     onRefresh: () -> Unit,
+    onManageShares: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -392,6 +395,7 @@ private fun FileHeader(
             Text(title, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Muted, fontSize = 13.sp)
         }
+        onManageShares?.let { HeaderIconButton(ReferenceAsset.ShareLinksBlue, "分享链接管理", it) }
         HeaderIconButton(ReferenceAsset.RefreshBlack, "刷新", onRefresh)
     }
 }

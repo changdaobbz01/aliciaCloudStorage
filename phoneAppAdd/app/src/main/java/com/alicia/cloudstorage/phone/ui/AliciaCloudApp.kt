@@ -66,6 +66,17 @@ fun AliciaCloudApp(viewModel: MainViewModel) {
             )
         }
 
+        if (uiState.shareManagement.visible) {
+            ShareManagementPage(
+                state = uiState.shareManagement, baseUrl = uiState.baseUrl,
+                onClose = viewModel::closeShareLinkManagement, onRefresh = viewModel::refreshShareLinks,
+                onKeyword = viewModel::updateShareLinkKeyword, onSearch = viewModel::searchShareLinks,
+                onClearSearch = viewModel::clearShareLinkSearch, onFilter = viewModel::selectShareLinkFilter,
+                onCopy = viewModel::copyManagedShareLink, onRequestRevoke = viewModel::requestManagedShareRevoke,
+                onDismissRevoke = viewModel::dismissManagedShareRevoke, onConfirmRevoke = viewModel::confirmManagedShareRevoke,
+            )
+        }
+
         if (uiState.incomingShare.activeShareCode != null) {
             IncomingSharePage(
                 state = uiState.incomingShare,

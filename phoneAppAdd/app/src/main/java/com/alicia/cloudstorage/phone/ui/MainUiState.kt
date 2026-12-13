@@ -159,6 +159,7 @@ data class AppUiState(
     val appUpdate: AppUpdateState? = null,
     val versionUpdate: VersionUpdateUiState = VersionUpdateUiState(),
     val incomingShare: IncomingShareUiState = IncomingShareUiState(),
+    val shareManagement: ShareManagementUiState = ShareManagementUiState(),
     val transfers: List<TransferTask> = emptyList(),
     val transferPanelOpen: Boolean = false,
     val transferPanelTab: TransferPanelTab = TransferPanelTab.DOWNLOADS,

@@ -148,6 +148,12 @@ class MainViewModel internal constructor(
         refreshAll = ::refreshAll,
     )
 
+    private val shareManagementCoordinator = ShareManagementCoordinator(
+        context = appContext, repository = repository, scope = viewModelScope, state = _uiState,
+        authenticatedSession = ::authenticatedSession, isSessionCurrent = { it.isCurrent() },
+        emitMessage = ::emitMessage, handleError = { handleError(it) },
+    )
+
     init {
         restoreSession()
     }
@@ -373,6 +379,7 @@ class MainViewModel internal constructor(
         invalidatePreviewRequest()
         authenticatedSessionGeneration += 1L
         fileMutations.clear()
+        shareManagementCoordinator.invalidate()
         _uiState.update { state ->
             statePatch(
                 state.copy(
@@ -385,6 +392,7 @@ class MainViewModel internal constructor(
                     currentUser = response.user,
                     selectedTab = AppTab.HOME,
                     home = HomeUiState(),
+                    shareManagement = ShareManagementUiState(),
                     files = ExplorerUiState(),
                     trash = ExplorerUiState(breadcrumbs = emptyList()),
                     team = TeamUiState(),
@@ -2004,6 +2012,18 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun openShareLinkManagement() = shareManagementCoordinator.open()
+    fun closeShareLinkManagement() = shareManagementCoordinator.close()
+    fun refreshShareLinks() = shareManagementCoordinator.refresh()
+    fun updateShareLinkKeyword(value: String) = shareManagementCoordinator.updateKeyword(value)
+    fun searchShareLinks() = shareManagementCoordinator.search()
+    fun clearShareLinkSearch() = shareManagementCoordinator.clearSearch()
+    fun selectShareLinkFilter(filter: ShareManagementFilter) = shareManagementCoordinator.selectFilter(filter)
+    fun copyManagedShareLink(id: Long) = shareManagementCoordinator.copyLink(id)
+    fun requestManagedShareRevoke(id: Long) = shareManagementCoordinator.requestRevoke(id)
+    fun dismissManagedShareRevoke() = shareManagementCoordinator.dismissRevoke()
+    fun confirmManagedShareRevoke() = shareManagementCoordinator.confirmRevoke()
+
     fun handleIncomingShareUri(uri: Uri?) {
         incomingShareCoordinator.handleIncomingShareUri(uri)
     }
@@ -2640,6 +2660,7 @@ class MainViewModel internal constructor(
                 invalidatePreviewRequest()
                 authenticatedSessionGeneration += 1L
                 fileMutations.clear()
+                shareManagementCoordinator.invalidate()
                 _uiState.update { state ->
                     state.copy(
                         isBooting = false,
@@ -2791,6 +2812,7 @@ class MainViewModel internal constructor(
     private fun cancelExplorerRefreshes() {
         authenticatedSessionGeneration += 1L
         fileMutations.clear()
+        shareManagementCoordinator.invalidate()
         renameRequestGeneration += 1L
         cancelMoveTargetRequest()
         cancelHomeRefresh()
