@@ -284,7 +284,7 @@ foreach ($app in $Apps) {
         $ragExecutionClientFile = Join-Path $appRoot "app/src/main/java/com/alicia/cloudstorage/phone/data/RagExecutionClient.kt"
         $ragExecutionPolicyFile = Join-Path $appRoot "app/src/main/java/com/alicia/cloudstorage/phone/ui/RagExecutionUiPolicy.kt"
         $ragAssistantViewModelFile = Join-Path $appRoot "app/src/main/java/com/alicia/cloudstorage/phone/ui/RagAssistantViewModel.kt"
-        $appShellFile = Join-Path $appRoot "app/src/main/java/com/alicia/cloudstorage/phone/ui/AliciaCloudApp.kt"
+        $appShellFile = Join-Path $appRoot "app/src/main/java/com/alicia/cloudstorage/phone/ui/MainShell.kt"
 
         foreach ($file in @($ragExecutionClientFile, $ragExecutionPolicyFile, $ragAssistantViewModelFile, $appShellFile)) {
             Assert-FileExists $file
