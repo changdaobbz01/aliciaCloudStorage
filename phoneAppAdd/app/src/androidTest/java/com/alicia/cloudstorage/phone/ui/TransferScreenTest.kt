@@ -1,12 +1,16 @@
 package com.alicia.cloudstorage.phone.ui
 
 import android.graphics.Bitmap
+import android.content.ComponentName
+import android.os.ParcelFileDescriptor
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -14,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -22,10 +27,19 @@ import java.io.File
 class TransferScreenTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createEmptyComposeRule()
+    private var host: ComponentActivity? = null
+    @After fun finishHost() { instrumentation.runOnMainSync { host?.finish() } }
 
     @Test
     fun pauseAndRetryKeepActionsInTheTransferRow() {
+        val monitor = instrumentation.addMonitor(ComponentActivity::class.java.name, null, false)
+        try {
+            val component = ComponentName(instrumentation.targetContext, ComponentActivity::class.java)
+            val fd = instrumentation.uiAutomation.executeShellCommand("am start -W -f 0x10008000 -n " + component.flattenToString())
+            ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+            host = checkNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 8000) as? ComponentActivity)
+        } finally { instrumentation.removeMonitor(monitor) }
         val running = TransferTask(
             id = 1L,
             kind = TransferKind.DOWNLOAD,
@@ -45,7 +59,7 @@ class TransferScreenTest {
         )
         val tasks = mutableStateOf(listOf(running, failed))
 
-        compose.setContent {
+        instrumentation.runOnMainSync { host!!.setContent {
             AliciaCloudTheme {
                 Scaffold(containerColor = AliciaDesign.Background) { padding ->
                     TransferScreen(
@@ -67,7 +81,7 @@ class TransferScreenTest {
                     )
                 }
             }
-        }
+        } }
 
         compose.onNodeWithText("进行中").performClick()
         compose.onNodeWithText("beam_immersive_final.png").assertIsDisplayed()

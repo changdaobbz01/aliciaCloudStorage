@@ -2,6 +2,8 @@ package com.alicia.cloudstorage.phone.ui
 
 import android.net.Uri
 import android.util.Log
+import com.google.gson.Gson
+import com.alicia.cloudstorage.phone.data.UploadRecovery
 import com.alicia.cloudstorage.phone.data.StoredTransferRecord
 import com.alicia.cloudstorage.phone.data.TransferHistoryPersistence
 import com.alicia.cloudstorage.phone.data.sanitizeAfterRestore
@@ -67,6 +69,20 @@ internal class TransferHistoryCoordinator(
             }
             restoredTasks
         }
+    }
+
+    // Multipart creation must not precede its recoverable local record.
+    suspend fun persistDurably(task: TransferTask) {
+        val key = activeScopeKey ?: throw CancellationException("Transfer account changed")
+        persistenceJobs.remove(task.id)?.cancel()
+        latestTasks[task.id] = task
+        persistenceMutex.withLock {
+            if (key != activeScopeKey) throw CancellationException("Transfer account changed")
+            val record = task.toStoredRecord(key).sanitizeForPersistence(System.currentTimeMillis())
+                ?: throw IllegalStateException("上传恢复记录无效。")
+            persistence.upsert(record, maxHistory)
+        }
+        if (key != activeScopeKey) throw CancellationException("Transfer account changed")
     }
 
     fun persist(task: TransferTask, immediate: Boolean) {
@@ -178,6 +194,7 @@ private fun TransferTask.toStoredRecord(scopeKey: String): StoredTransferRecord 
         locationLabel = locationLabel,
         errorMessage = errorMessage,
         createdAtMillis = createdAtMillis,
+        uploadRecoveryJson = uploadRecovery?.let { Gson().toJson(it) },
     )
 
 private fun StoredTransferRecord.toTransferTaskOrNull(): TransferTask? {
@@ -185,6 +202,12 @@ private fun StoredTransferRecord.toTransferTaskOrNull(): TransferTask? {
     val transferItemKind = runCatching { TransferItemKind.valueOf(itemKind) }.getOrNull() ?: return null
     val transferStatus = runCatching { TransferStatus.valueOf(status) }.getOrNull() ?: return null
 
+    val recovery = uploadRecoveryJson?.let { json ->
+        runCatching { Gson().fromJson(json, UploadRecovery::class.java) }.getOrNull()
+    }?.takeIf { recovery ->
+        kind == "UPLOAD" && recovery.parentId?.let { it > 0L } != false &&
+            recovery.checkpoint?.let { c -> runCatching { java.util.UUID.fromString(c.attemptId) }.isSuccess } != false
+    }
     return TransferTask(
         id = taskId,
         kind = transferKind,
@@ -198,7 +221,10 @@ private fun StoredTransferRecord.toTransferTaskOrNull(): TransferTask? {
         totalBytes = totalBytes,
         progressPercent = progressPercent,
         locationLabel = locationLabel,
-        errorMessage = errorMessage,
+        errorMessage = if (recovery?.checkpoint?.directStarted == true && transferStatus == TransferStatus.FAILED)
+            "上次小文件上传的结果尚未确认，请先在原目录核对文件，再重新发起。" else errorMessage,
         createdAtMillis = createdAtMillis,
+        uploadRecovery = recovery,
+        canRetryUpload = transferKind == TransferKind.UPLOAD && transferStatus == TransferStatus.FAILED && recovery != null && recovery.checkpoint?.directStarted != true,
     )
 }

@@ -35,6 +35,30 @@ class TransferHistoryCoordinatorTest {
     }
 
     @Test
+    fun `restored upload checkpoint remains retryable and account scoped`() = runBlocking {
+        val json = """{"parentId":17,"checkpoint":{"attemptId":"d225b39f-235d-452e-b168-072d74588a3a","token":"opaque-session-id"}}"""
+        val persistence = FakeTransferHistoryPersistence(initial = listOf(record(status = "RUNNING", transferredBytes = 10L).copy(kind = "UPLOAD", uploadRecoveryJson = json)))
+        val coordinator = coordinator(persistence)
+        val task = coordinator.activate("https://example.com", 7).single()
+        assertEquals(TransferStatus.FAILED, task.status)
+        assertTrue(task.canRetryUpload)
+        assertEquals(17L, task.uploadRecovery!!.parentId)
+        assertEquals("opaque-session-id", task.uploadRecovery!!.checkpoint!!.token)
+        coordinator.close()
+    }
+
+    @Test
+    fun `unconfirmed direct upload is not blindly replayed after restart`() = runBlocking {
+        val json = """{"parentId":17,"checkpoint":{"attemptId":"d225b39f-235d-452e-b168-072d74588a3a","directStarted":true}}"""
+        val persistence = FakeTransferHistoryPersistence(initial = listOf(record(status = "RUNNING", transferredBytes = 1L).copy(kind = "UPLOAD", uploadRecoveryJson = json)))
+        val coordinator = coordinator(persistence)
+        val task = coordinator.activate("https://example.com", 7).single()
+        assertFalse(task.canRetryUpload)
+        assertTrue(task.errorMessage.orEmpty().contains("核对"))
+        coordinator.close()
+    }
+
+    @Test
     fun `progress writes are coalesced and keep the newest task`() = runBlocking {
         val persistence = FakeTransferHistoryPersistence()
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -208,6 +208,19 @@ internal fun MainShell(
             viewModel.downloadArchiveToUri(nodeIds, uri)
         }
     }
+    var transferRetryRequest by remember(uiState.baseUrl, currentUser.id) { mutableStateOf<TransferRetryRequest?>(null) }
+    val retrySourceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val request = transferRetryRequest
+        transferRetryRequest = null
+        if (uri != null) persistReadPermissions(context, listOf(uri))
+        if (request != null) viewModel.finishTransferRetry(request, uri)
+    }
+    val retryDestinationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val request = transferRetryRequest
+        transferRetryRequest = null
+        if (uri != null) persistWritePermission(context, uri)
+        if (request != null) viewModel.finishTransferRetry(request, uri)
+    }
     val shareCreateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && ShareCreateActivity.shareCreated(result.data)) {
             viewModel.clearNodeSelection(false)
@@ -398,7 +411,15 @@ internal fun MainShell(
                 selectedTab = uiState.transferPanelTab,
                 onTab = viewModel::selectTransferPanelTab,
                 onCancel = viewModel::cancelTransfer,
-                onRetry = viewModel::retryTransfer,
+                onRetry = { id ->
+                    val request = viewModel.beginTransferRetry(id)
+                    if (request == null) viewModel.retryTransfer(id)
+                    else {
+                        transferRetryRequest = request
+                        if (request.upload) retrySourceLauncher.launch(arrayOf("*/*"))
+                        else retryDestinationLauncher.launch(request.fileName)
+                    }
+                },
                 onTogglePause = viewModel::toggleTransferPause,
             )
 

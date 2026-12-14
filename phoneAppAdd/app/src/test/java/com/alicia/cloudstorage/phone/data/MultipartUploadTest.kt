@@ -84,4 +84,64 @@ class MultipartUploadTest {
         }
     }
 
+    @Test fun checkpointFailurePreventsCreatingRemoteParts() = runBlocking {
+        val file = files.newFile().apply { writeBytes(byteArrayOf(1, 2)) }
+        MockWebServer().use { server ->
+            val transfer = MultipartUpload(saveCheckpoint = { throw java.io.IOException("disk unavailable") })
+            val error = runCatching { transfer.upload(AliciaCloudServiceFactory().serviceFor(server.url("/").toString()),
+                "Bearer fixture", file, "sample", null, null, "digest", null) {} }.exceptionOrNull()
+            assertTrue(error is java.io.IOException)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun restoredCheckpointOnlySendsServerMissingParts() = runBlocking {
+        val chunk = 4 * 1024 * 1024
+        val file = files.newFile().apply { writeBytes(ByteArray(chunk + 3)) }
+        val attempt = "d225b39f-235d-452e-b168-072d74588a3a"
+        val plan = MultipartUploadRequest(7, "sample", file.length(), null, chunk.toLong(), 2, "$attempt-digest")
+        val restored = MultipartUploadCheckpoint(attempt, plan, "existing")
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"uploadToken":"existing","fileSize":${file.length()},"chunkSize":$chunk,"totalChunks":2,"uploadedParts":[{"partNumber":1,"size":$chunk}],"status":"IN_PROGRESS"}"""))
+            server.enqueue(MockResponse().setBody("""{"partNumber":2,"size":3}"""))
+            server.enqueue(MockResponse().setBody("""{"id":9,"name":"sample","size":${file.length()},"type":"FILE"}"""))
+            val api = AliciaCloudServiceFactory().serviceFor(server.url("/").toString())
+            val checkpoints = mutableListOf<MultipartUploadCheckpoint>()
+            val transfer = MultipartUpload(restored) { checkpoints.add(it) }
+            val status = transfer.status(api, "Bearer fixture")
+            transfer.upload(api, "Bearer fixture", file, "sample", 7, null, "digest", status) {}
+            assertEquals("GET", server.takeRequest().method)
+            assertEquals("/api/storage/files/multipart/existing/parts/2", server.takeRequest().path)
+            assertEquals("/api/storage/files/multipart/existing/complete", server.takeRequest().path)
+            assertEquals(3, server.requestCount)
+            assertTrue(checkpoints.all { it.attemptId == attempt && it.token == "existing" })
+        }
+    }
+
+    @Test fun restoredCheckpointRejectsChangedSourceBeforeSending() = runBlocking {
+        val file = files.newFile().apply { writeBytes(byteArrayOf(1)) }
+        val attempt = "d225b39f-235d-452e-b168-072d74588a3a"
+        val restored = MultipartUploadCheckpoint(attempt, MultipartUploadRequest(null, "sample", 1, null, 4194304, 1, "$attempt-old"), "existing")
+        MockWebServer().use { server ->
+            val transfer = MultipartUpload(restored)
+            val error = runCatching { transfer.upload(AliciaCloudServiceFactory().serviceFor(server.url("/").toString()),
+                "Bearer fixture", file, "sample", null, null, "changed", null) {} }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun failedCheckpointAlsoPreventsCreatingSessionDuringCancel() = runBlocking {
+        val attempt = "d225b39f-235d-452e-b168-072d74588a3a"
+        val restored = MultipartUploadCheckpoint(attempt, MultipartUploadRequest(null, "sample", 1, null, 4194304, 1, "$attempt-digest"), null)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"uploadToken":"t"}"""))
+            val transfer = MultipartUpload(restored) { throw java.io.IOException("disk unavailable") }
+            assertTrue(transfer.requestCancel())
+            val error = runCatching { transfer.abort(AliciaCloudServiceFactory().serviceFor(server.url("/").toString()), "Bearer fixture") }.exceptionOrNull()
+            assertTrue(error is java.io.IOException)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
 }

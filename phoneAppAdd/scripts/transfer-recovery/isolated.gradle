@@ -1,0 +1,9 @@
+def sources = new File(gradle.startParameter.allInitScripts.find { it.parentFile.name == 'transfer-recovery' }.parentFile, 'android')
+allprojects { p ->
+    p.plugins.withId('com.android.application') {
+        p.androidComponents.finalizeDsl { dsl ->
+            dsl.sourceSets.androidTest.java.srcDir(sources)
+            dsl.defaultConfig.applicationId = 'com.alicia.cloudstorage.phone.transfercheck'
+        }
+    }
+}

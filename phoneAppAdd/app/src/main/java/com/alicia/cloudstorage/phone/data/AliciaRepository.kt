@@ -384,7 +384,7 @@ class AliciaRepository(
         // The completion response may have been lost; the cloud node already exists.
         if (resume?.status == "COMPLETED") return@withContext null
         val asset = context.contentResolver.resolveOpenableAsset(uri)
-        val tempFile = File.createTempFile("alicia-upload-", ".tmp", context.cacheDir)
+        val tempFile = UploadSnapshots.create(context.cacheDir)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -418,6 +418,7 @@ class AliciaRepository(
                 ?.toString()
                 ?.toRequestBody("text/plain".toMediaTypeOrNull())
 
+            transfer.markDirectStarted()
             serviceFactory.serviceFor(baseUrl)
                 .uploadFile(
                     authorization = authorization(token),
@@ -426,9 +427,11 @@ class AliciaRepository(
                 )
                 .requireBody(fallback = "上传文件失败。")
         } finally {
-            tempFile.delete()
+            UploadSnapshots.release(tempFile)
         }
     }
+
+    internal fun cleanInterruptedUploadSnapshots(context: Context) = UploadSnapshots.clean(context.cacheDir)
 
     fun describeUploadAsset(context: Context, uri: Uri): UploadAssetDescriptor {
         val asset = context.contentResolver.resolveOpenableAsset(uri)
@@ -1171,4 +1174,15 @@ private fun parseFileName(contentDisposition: String?): String? {
         .find(contentDisposition)
         ?.groupValues
         ?.getOrNull(1)
+}
+
+// Only our upload snapshots are removed; live snapshots in this process remain protected.
+private object UploadSnapshots {
+    private val active = mutableSetOf<File>()
+    @Synchronized fun create(cache: File): File = File.createTempFile("alicia-upload-", ".tmp", cache).also { active.add(it) }
+    @Synchronized fun release(file: File) { file.delete(); active.remove(file) }
+    @Synchronized fun clean(cache: File) {
+        cache.listFiles().orEmpty().filter { it.isFile && it.name.matches(Regex("alicia-upload-.*\\.tmp")) && it !in active }
+            .forEach { it.delete() }
+    }
 }

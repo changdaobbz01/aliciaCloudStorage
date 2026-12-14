@@ -15,6 +15,8 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.net.URI
@@ -44,6 +46,7 @@ internal data class StoredTransferRecord(
     val locationLabel: String?,
     val errorMessage: String?,
     val createdAtMillis: Long,
+    val uploadRecoveryJson: String? = null,
 )
 
 @Entity(
@@ -67,6 +70,7 @@ internal data class TransferHistoryEntity(
     @ColumnInfo(name = "location_label") val locationLabel: String?,
     @ColumnInfo(name = "error_message") val errorMessage: String?,
     @ColumnInfo(name = "created_at_millis") val createdAtMillis: Long,
+    @ColumnInfo(name = "upload_recovery") val uploadRecoveryJson: String? = null,
 )
 
 internal class TransferHistoryConverters {
@@ -127,7 +131,7 @@ internal abstract class TransferHistoryDao {
 
 @Database(
     entities = [TransferHistoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(TransferHistoryConverters::class)
@@ -135,6 +139,11 @@ internal abstract class TransferHistoryDatabase : RoomDatabase() {
     abstract fun transferHistoryDao(): TransferHistoryDao
 
     companion object {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transfer_history ADD COLUMN upload_recovery TEXT")
+            }
+        }
         @Volatile
         private var instance: TransferHistoryDatabase? = null
 
@@ -144,7 +153,7 @@ internal abstract class TransferHistoryDatabase : RoomDatabase() {
                     context.applicationContext,
                     TransferHistoryDatabase::class.java,
                     TRANSFER_DATABASE_NAME,
-                ).build().also { database -> instance = database }
+                ).addMigrations(MIGRATION_1_2).build().also { database -> instance = database }
             }
     }
 }
@@ -221,7 +230,11 @@ private fun StoredTransferRecord.sanitize(
 
     val shouldInterrupt = interruptActiveTransfer && status in ACTIVE_TRANSFER_STATUSES
     val restoredStatus = if (shouldInterrupt) "FAILED" else status
-    val restoredError = if (shouldInterrupt) INTERRUPTED_MESSAGE else errorMessage
+    val restoredError = when {
+        shouldInterrupt && kind == "UPLOAD" && uploadRecoveryJson != null -> "应用上次退出时上传尚未完成，可点重试或取消任务。"
+        shouldInterrupt -> INTERRUPTED_MESSAGE
+        else -> errorMessage
+    }
     val safeTotalBytes = totalBytes?.takeIf { it >= 0L }
     val safeProgress = when (restoredStatus) {
         "COMPLETED" -> 100
@@ -239,6 +252,7 @@ private fun StoredTransferRecord.sanitize(
         progressPercent = safeProgress,
         locationLabel = locationLabel.normalizedOptionalText(MAX_LOCATION_LENGTH),
         errorMessage = restoredError.normalizedOptionalText(MAX_ERROR_LENGTH),
+        uploadRecoveryJson = uploadRecoveryJson?.takeIf { kind == "UPLOAD" && restoredStatus !in setOf("COMPLETED", "CANCELED") && it.length <= 16384 },
         createdAtMillis = createdAtMillis.takeIf { it > 0L } ?: nowMillis,
     )
 }
@@ -260,6 +274,7 @@ private fun StoredTransferRecord.toEntity(): TransferHistoryEntity =
         locationLabel = locationLabel,
         errorMessage = errorMessage,
         createdAtMillis = createdAtMillis,
+        uploadRecoveryJson = uploadRecoveryJson,
     )
 
 private fun TransferHistoryEntity.toStoredRecord(): StoredTransferRecord =
@@ -279,6 +294,7 @@ private fun TransferHistoryEntity.toStoredRecord(): StoredTransferRecord =
         locationLabel = locationLabel,
         errorMessage = errorMessage,
         createdAtMillis = createdAtMillis,
+        uploadRecoveryJson = uploadRecoveryJson,
     )
 
 private fun String?.safeContentUriString(): String? {

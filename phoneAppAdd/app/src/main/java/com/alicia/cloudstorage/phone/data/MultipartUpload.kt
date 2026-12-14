@@ -31,13 +31,22 @@ data class MultipartStatus(
     val status: String,
 )
 
+data class MultipartUploadCheckpoint(val attemptId: String, val request: MultipartUploadRequest?, val token: String?, val directStarted: Boolean = false)
+data class UploadRecovery(val parentId: Long?, val checkpoint: MultipartUploadCheckpoint? = null)
+
 // One instance per transfer row. The create request is repeatable even if its response was lost.
-internal class MultipartUpload {
-    private val attemptId = UUID.randomUUID()
-    @Volatile private var request: MultipartUploadRequest? = null
-    @Volatile private var token: String? = null
+internal class MultipartUpload(
+    restored: MultipartUploadCheckpoint? = null,
+    private val saveCheckpoint: suspend (MultipartUploadCheckpoint) -> Unit = {},
+) {
+    private val attemptId = restored?.let { UUID.fromString(it.attemptId) } ?: UUID.randomUUID()
+    @Volatile private var request: MultipartUploadRequest? = restored?.request
+    @Volatile private var token: String? = restored?.token
+    private suspend fun checkpoint() = saveCheckpoint(MultipartUploadCheckpoint(attemptId.toString(), request, token, directStarted))
     @Volatile private var cancelRequested = false
     private var completing = false
+    private var directStarted = restored?.directStarted == true
+    suspend fun markDirectStarted() { directStarted = true; checkpoint() }
 
     val started get() = request != null
     val cancelPending get() = cancelRequested
@@ -66,8 +75,10 @@ internal class MultipartUpload {
     // A rejected abort may mean an earlier completion already committed its node.
     suspend fun abort(api: AliciaCloudService, authorization: String): Boolean {
         val created = request ?: return true
+        checkpoint()
         val uploadToken = token ?: api.createMultipart(authorization, created)
             .requireBodyWithCloudError("未能确认待取消的上传会话。").uploadToken.also { token = it }
+        checkpoint()
         try {
             api.abortMultipart(authorization, uploadToken).requireBodyWithCloudError("取消尚未完成，请联网重试。")
             return true
@@ -89,10 +100,13 @@ internal class MultipartUpload {
         require(request == null || request == plan) { "源文件已改变，请取消旧任务并重新选择文件。" }
         checkCancellation()
         request = plan
+        // Durably record the idempotent create request before it can reach the server.
+        checkpoint()
         val existing = token
         val state = resume ?: api.createMultipart(authorization, plan).requireBodyWithCloudError("创建上传会话失败。")
         check(state.uploadToken.isNotBlank() && (existing == null || existing == state.uploadToken))
         token = state.uploadToken
+        checkpoint()
         check(state.status == "IN_PROGRESS") { "原上传会话已关闭，请重新选择文件。" }
         check(state.fileSize == size && state.chunkSize == chunk && state.totalChunks == plan.totalChunks)
         fun partSize(number: Int) = minOf(chunk, size - (number - 1L) * chunk)

@@ -1,6 +1,7 @@
 package com.alicia.cloudstorage.phone.ui
 
 import android.net.Uri
+import com.alicia.cloudstorage.phone.data.UploadRecovery
 
 enum class TransferPanelTab {
     DOWNLOADS,
@@ -45,6 +46,7 @@ data class TransferTask(
     val bytesPerSecond: Long? = null,
     val canRetryUpload: Boolean = false,
     val cancelPending: Boolean = false,
+    val uploadRecovery: UploadRecovery? = null,
 )
 
 internal data class TransferTaskDisplayState(
@@ -57,3 +59,5 @@ internal data class TransferTaskDisplayState(
     val cancelEnabled: Boolean,
     val inactiveProgress: Boolean,
 )
+
+internal data class TransferRetryRequest(val taskId: Long, val upload: Boolean, val fileName: String, val sessionGeneration: Long, val baseUrl: String, val userId: Long)

@@ -30,6 +30,7 @@ import com.alicia.cloudstorage.phone.data.StorageNodeType
 import com.alicia.cloudstorage.phone.data.TransferHistoryPersistence
 import com.alicia.cloudstorage.phone.data.TransferHistoryStore
 import com.alicia.cloudstorage.phone.data.MultipartUpload
+import com.alicia.cloudstorage.phone.data.UploadRecovery
 import com.alicia.cloudstorage.phone.data.TransferProgress
 import com.alicia.cloudstorage.phone.data.User
 import com.alicia.cloudstorage.phone.data.UserRole
@@ -101,6 +102,7 @@ class MainViewModel internal constructor(
     private val transferSpeedSamples = ConcurrentHashMap<Long, TransferSpeedSample>()
     private data class UploadRun(val file: ResolvedLocalUploadFile, val transfer: MultipartUpload = MultipartUpload())
     private val uploadRuns = mutableMapOf<Long, UploadRun>()
+    private var pendingTransferRetry: TransferRetryRequest? = null
     private val transferHistoryCoordinator = TransferHistoryCoordinator(
         persistence = transferHistoryPersistence,
         scope = viewModelScope,
@@ -512,7 +514,7 @@ class MainViewModel internal constructor(
     fun cancelTransfer(taskId: Long) {
         val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
         if (task.status == TransferStatus.COMPLETED || task.status == TransferStatus.CANCELED) return
-        val upload = uploadRuns[taskId]
+        val upload = restoredUploadRun(taskId)
         if (upload != null && upload.transfer.started) {
             if (!upload.transfer.requestCancel()) {
                 emitMessage("正在确认合并结果。如果传输失败，请点重试。")
@@ -548,14 +550,85 @@ class MainViewModel internal constructor(
         }
     }
 
+    private fun restoredUploadRun(taskId: Long): UploadRun? {
+        uploadRuns[taskId]?.let { return it }
+        val session = authenticatedSession() ?: return null
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId && it.kind == TransferKind.UPLOAD } ?: return null
+        val recovery = task.uploadRecovery ?: return null
+        val file = ResolvedLocalUploadFile(task.sourceUri ?: Uri.EMPTY, task.title, task.totalBytes,
+            recovery.parentId, task.locationLabel.orEmpty())
+        return recoverableUploadRun(session, taskId, file, recovery).also { uploadRuns[taskId] = it }
+    }
+
+    internal fun beginTransferRetry(taskId: Long): TransferRetryRequest? {
+        pendingTransferRetry = null
+        val task = uiState.value.transfers.firstOrNull { it.id == taskId && it.status == TransferStatus.FAILED } ?: return null
+        val upload = task.kind == TransferKind.UPLOAD
+        val needsSelection = if (upload) task.canRetryUpload && !appContext.canReadTransferSource(task.sourceUri)
+            else task.destinationUri?.let { appContext.canWriteTransferDestination(it) } != true
+        if (!needsSelection || authenticatedSession() == null) return null
+        return TransferRetryRequest(taskId, upload, task.title, authenticatedSessionGeneration, uiState.value.baseUrl, uiState.value.currentUser!!.id).also { pendingTransferRetry = it }
+    }
+
+    internal fun finishTransferRetry(request: TransferRetryRequest, uri: Uri?) {
+        if (pendingTransferRetry !== request) return
+        pendingTransferRetry = null
+        if (uri == null || request.sessionGeneration != authenticatedSessionGeneration ||
+            request.baseUrl != uiState.value.baseUrl || request.userId != uiState.value.currentUser?.id) return
+        val session = authenticatedSession() ?: return
+        val task = uiState.value.transfers.firstOrNull { it.id == request.taskId && it.status == TransferStatus.FAILED } ?: return
+        if (!request.upload) {
+            updateTransfer(task.id) { it.copy(destinationUri = uri) }
+            retryDownloadTransfer(task.id)
+            return
+        }
+        val previous = restoredUploadRun(task.id) ?: return
+        if (transferJobs[task.id]?.isActive == true) return
+        viewModelScope.launch {
+            try {
+                // A replacement file starts a new attempt only after the old parts are confirmed gone.
+                if (previous.transfer.started) {
+                    if (!previous.transfer.requestCancel()) return@launch
+                    if (!repository.abortUpload(session.baseUrl, session.token, previous.transfer)) {
+                        if (session.isCurrent() && uploadRuns[task.id] === previous) finishUpload(task.id, null, null)
+                        return@launch
+                    }
+                }
+                if (!session.isCurrent() || uploadRuns[task.id] !== previous) return@launch
+                val asset = withContext(Dispatchers.IO) { repository.describeUploadAsset(appContext, uri) }
+                if (!session.isCurrent() || uploadRuns[task.id] !== previous) return@launch
+                val file = ResolvedLocalUploadFile(uri, asset.fileName, asset.sizeBytes, previous.file.parentId, previous.file.locationLabel)
+                updateTransfer(task.id) { it.copy(sourceUri = uri, title = file.name, transferredBytes = 0L,
+                    totalBytes = file.sizeBytes, progressPercent = null, cancelPending = false,
+                    uploadRecovery = UploadRecovery(file.parentId)) }
+                val run = recoverableUploadRun(session, task.id, file)
+                uploadRuns[task.id] = run
+                startUploadTransfer(session, task.id, run, null)
+            } catch (error: Exception) {
+                if (session.isCurrent() && uploadRuns[task.id] === previous) {
+                    updateTransfer(task.id) { it.copy(errorMessage = error.readableMessage(), canRetryUpload = true,
+                        cancelPending = previous.transfer.cancelPending) }
+                }
+            }
+        }
+    }
+
     fun retryTransfer(taskId: Long) {
         val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
         if (task.kind == TransferKind.DOWNLOAD) {
             retryDownloadTransfer(taskId)
             return
         }
+        if (!task.canRetryUpload && task.uploadRecovery?.checkpoint?.directStarted == true) {
+            emitMessage("上次上传结果尚未确认，请先到原目录核对文件，避免重复上传。")
+            return
+        }
         val session = authenticatedSession() ?: return
-        val run = uploadRuns[taskId] ?: return
+        val run = restoredUploadRun(taskId) ?: return
+        if (!run.transfer.cancelPending && !appContext.canReadTransferSource(task.sourceUri)) {
+            updateTransfer(taskId) { it.copy(errorMessage = "源文件已不可用，请点重试重新选择文件。") }
+            return
+        }
         if (task.status == TransferStatus.FAILED && transferJobs[taskId]?.isActive != true) {
             startUploadTransfer(session, taskId, run, null)
         }
@@ -923,6 +996,7 @@ class MainViewModel internal constructor(
                         sourceUri = file.uri,
                         totalBytes = file.sizeBytes,
                         locationLabel = file.locationLabel,
+                        uploadRecovery = UploadRecovery(file.parentId),
                     ),
                 ),
             )
@@ -931,12 +1005,22 @@ class MainViewModel internal constructor(
         for (queued in queuedUploads) {
             if (!session.isCurrent()) break
             if (uiState.value.transfers.any { it.id == queued.taskId && it.status == TransferStatus.QUEUED }) {
-                val run = UploadRun(queued.file)
+                val run = recoverableUploadRun(session, queued.taskId, queued.file)
                 uploadRuns[queued.taskId] = run
                 startUploadTransfer(session, queued.taskId, run, summary).join()
             }
         }
     }
+
+    private fun recoverableUploadRun(session: AuthSession, id: Long, file: ResolvedLocalUploadFile, recovery: UploadRecovery? = null): UploadRun =
+        UploadRun(file, MultipartUpload(recovery?.checkpoint) { checkpoint ->
+            if (!session.isCurrent()) throw CancellationException("Upload account changed")
+            updateTransfer(id) { it.copy(uploadRecovery = UploadRecovery(file.parentId, checkpoint)) }
+            val task = uiState.value.transfers.firstOrNull { it.id == id }
+                ?: throw CancellationException("Upload removed")
+            transferHistoryCoordinator.persistDurably(task)
+            if (!session.isCurrent()) throw CancellationException("Upload account changed")
+        })
 
     private fun startUploadTransfer(session: AuthSession, taskId: Long, run: UploadRun, summary: UploadBatchSummary?): Job {
         updateTransfer(taskId) { it.copy(status = TransferStatus.PREPARING, errorMessage = null, canRetryUpload = false) }
@@ -1651,6 +1735,7 @@ class MainViewModel internal constructor(
 
     private fun restoreSession() {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.cleanInterruptedUploadSnapshots(appContext) }
             val session = sessionStore.sessionFlow(defaultBaseUrl).first()
             _uiState.update { state -> state.copy(baseUrl = session.baseUrl) }
 
@@ -1938,7 +2023,9 @@ class MainViewModel internal constructor(
                     if (task.id != taskId) return@map task
                     val next = transform(task)
                     if (next.status.isTerminalTransferStatus()) {
-                        next.copy(paused = false, bytesPerSecond = null)
+                        next.copy(paused = false, bytesPerSecond = null,
+                            uploadRecovery = next.uploadRecovery.takeUnless { next.status == TransferStatus.COMPLETED || next.status == TransferStatus.CANCELED },
+                            canRetryUpload = next.canRetryUpload && next.status == TransferStatus.FAILED)
                     } else {
                         next
                     }
@@ -2345,3 +2432,7 @@ private fun Context.canWriteTransferDestination(uri: Uri): Boolean {
 
 private fun Throwable.readableMessage(): String =
     mobileReadableMessage()
+
+private fun Context.canReadTransferSource(uri: Uri?): Boolean = uri != null && runCatching {
+    contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } == true
+}.getOrDefault(false)
