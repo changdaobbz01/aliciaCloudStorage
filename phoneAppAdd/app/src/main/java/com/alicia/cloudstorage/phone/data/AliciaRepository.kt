@@ -383,6 +383,8 @@ class AliciaRepository(
         val resume = transfer.status(api, auth)
         // The completion response may have been lost; the cloud node already exists.
         if (resume?.status == "COMPLETED") return@withContext null
+        val directState = transfer.directStatus(api, auth)
+        if (directState?.status == "COMPLETED") return@withContext directState.node
         val asset = context.contentResolver.resolveOpenableAsset(uri)
         val tempFile = UploadSnapshots.create(context.cacheDir)
         try {
@@ -397,8 +399,9 @@ class AliciaRepository(
 
             val resolvedSizeBytes = tempFile.length()
             transfer.checkCancellation()
-            if (resolvedSizeBytes > MAX_DIRECT_UPLOAD_BYTES || transfer.started) {
-                val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+            val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+            if (resolvedSizeBytes > MAX_DIRECT_UPLOAD_BYTES || transfer.multipartStarted) {
+                require(!transfer.started || transfer.multipartStarted) { "源文件大小已改变，请新建上传任务。" }
                 return@withContext transfer.upload(api, auth,
                     tempFile, asset.fileName, parentId, asset.contentType, fingerprint, resume, onProgress)
             }
@@ -418,12 +421,14 @@ class AliciaRepository(
                 ?.toString()
                 ?.toRequestBody("text/plain".toMediaTypeOrNull())
 
-            transfer.markDirectStarted()
+            val requestId = transfer.prepareDirect(DirectUploadPlan(parentId, asset.fileName, resolvedSizeBytes,
+                asset.contentType ?: "application/octet-stream", fingerprint), directState != null)
             serviceFactory.serviceFor(baseUrl)
                 .uploadFile(
                     authorization = authorization(token),
                     parentId = parentIdPart,
                     file = filePart,
+                    requestId = requestId,
                 )
                 .requireBody(fallback = "上传文件失败。")
         } finally {

@@ -167,7 +167,14 @@ interface AliciaCloudService {
         @Header("Authorization") authorization: String,
         @Part("parentId") parentId: RequestBody?,
         @Part file: MultipartBody.Part,
+        @Header("X-Upload-Request-Id") requestId: String? = null,
     ): Response<StorageNode>
+
+    @GET("api/storage/files/direct/{requestId}")
+    suspend fun directUploadStatus(@Header("Authorization") auth: String, @Path("requestId") requestId: String): Response<DirectUploadStatus>
+
+    @DELETE("api/storage/files/direct/{requestId}")
+    suspend fun cancelDirectUpload(@Header("Authorization") auth: String, @Path("requestId") requestId: String): Response<DirectUploadStatus>
 
     @POST("api/storage/files/multipart")
     suspend fun createMultipart(

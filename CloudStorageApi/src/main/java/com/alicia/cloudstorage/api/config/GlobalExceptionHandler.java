@@ -4,6 +4,7 @@ import com.alicia.cloudstorage.api.principal.PrincipalAccessException;
 import com.alicia.cloudstorage.api.dto.ApiErrorResponse;
 import com.alicia.cloudstorage.api.identity.IdentityServiceUnavailableException;
 import com.alicia.cloudstorage.api.service.CosStorageException;
+import com.alicia.cloudstorage.api.service.DirectUploadConflictException;
 import com.alicia.cloudstorage.api.service.InvalidDownloadRangeException;
 import com.alicia.cloudstorage.api.service.ScopedTrashSnapshotStaleException;
 import org.slf4j.Logger;
@@ -26,6 +27,12 @@ import java.time.LocalDateTime;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(DirectUploadConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiErrorResponse handleDirectUploadConflict(DirectUploadConflictException ex) {
+        return new ApiErrorResponse(409, ex.getMessage(), LocalDateTime.now());
+    }
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 

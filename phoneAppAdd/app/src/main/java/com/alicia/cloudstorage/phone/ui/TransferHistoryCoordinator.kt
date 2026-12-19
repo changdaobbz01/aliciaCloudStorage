@@ -206,7 +206,8 @@ private fun StoredTransferRecord.toTransferTaskOrNull(): TransferTask? {
         runCatching { Gson().fromJson(json, UploadRecovery::class.java) }.getOrNull()
     }?.takeIf { recovery ->
         kind == "UPLOAD" && recovery.parentId?.let { it > 0L } != false &&
-            recovery.checkpoint?.let { c -> runCatching { java.util.UUID.fromString(c.attemptId) }.isSuccess } != false
+            recovery.checkpoint?.let { c -> runCatching { java.util.UUID.fromString(c.attemptId) }.isSuccess &&
+                (c.directRequest == null || c.directRequest.isValid() && c.directRequest.parentId == recovery.parentId) } != false
     }
     return TransferTask(
         id = taskId,
@@ -221,10 +222,12 @@ private fun StoredTransferRecord.toTransferTaskOrNull(): TransferTask? {
         totalBytes = totalBytes,
         progressPercent = progressPercent,
         locationLabel = locationLabel,
-        errorMessage = if (recovery?.checkpoint?.directStarted == true && transferStatus == TransferStatus.FAILED)
+        errorMessage = if (recovery?.checkpoint?.directStarted == true && recovery.checkpoint.directRequest == null && transferStatus == TransferStatus.FAILED)
             "上次小文件上传的结果尚未确认，请先在原目录核对文件，再重新发起。" else errorMessage,
         createdAtMillis = createdAtMillis,
         uploadRecovery = recovery,
-        canRetryUpload = transferKind == TransferKind.UPLOAD && transferStatus == TransferStatus.FAILED && recovery != null && recovery.checkpoint?.directStarted != true,
+        canRetryUpload = transferKind == TransferKind.UPLOAD && transferStatus == TransferStatus.FAILED && recovery != null &&
+            (recovery.checkpoint?.directStarted != true || recovery.checkpoint.directRequest != null),
+        cancelPending = recovery?.checkpoint?.cancelRequested == true,
     )
 }

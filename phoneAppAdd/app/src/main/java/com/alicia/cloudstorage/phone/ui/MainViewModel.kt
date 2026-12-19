@@ -514,6 +514,10 @@ class MainViewModel internal constructor(
     fun cancelTransfer(taskId: Long) {
         val task = uiState.value.transfers.firstOrNull { it.id == taskId } ?: return
         if (task.status == TransferStatus.COMPLETED || task.status == TransferStatus.CANCELED) return
+        if (task.uploadRecovery?.checkpoint?.directStarted == true && task.uploadRecovery.checkpoint.directRequest == null) {
+            emitMessage("当前服务无法确认上次上传结果，请先在原目录核对文件，再处理此任务。")
+            return
+        }
         val upload = restoredUploadRun(taskId)
         if (upload != null && upload.transfer.started) {
             if (!upload.transfer.requestCancel()) {
@@ -564,7 +568,7 @@ class MainViewModel internal constructor(
         pendingTransferRetry = null
         val task = uiState.value.transfers.firstOrNull { it.id == taskId && it.status == TransferStatus.FAILED } ?: return null
         val upload = task.kind == TransferKind.UPLOAD
-        val needsSelection = if (upload) task.canRetryUpload && !appContext.canReadTransferSource(task.sourceUri)
+        val needsSelection = if (upload) task.canRetryUpload && !task.cancelPending && !appContext.canReadTransferSource(task.sourceUri)
             else task.destinationUri?.let { appContext.canWriteTransferDestination(it) } != true
         if (!needsSelection || authenticatedSession() == null) return null
         return TransferRetryRequest(taskId, upload, task.title, authenticatedSessionGeneration, uiState.value.baseUrl, uiState.value.currentUser!!.id).also { pendingTransferRetry = it }
@@ -586,6 +590,16 @@ class MainViewModel internal constructor(
         if (transferJobs[task.id]?.isActive == true) return
         viewModelScope.launch {
             try {
+                if (task.uploadRecovery?.checkpoint?.directRequest != null) {
+                    // Regranting the source retains the original attempt and file plan. The snapshot
+                    // is checked before its checkpoint can update the stored URI or send bytes.
+                    val file = previous.file.copy(uri = uri)
+                    val run = recoverableUploadRun(session, task.id, file, task.uploadRecovery)
+                    if (!session.isCurrent() || uploadRuns[task.id] !== previous) return@launch
+                    uploadRuns[task.id] = run
+                    startUploadTransfer(session, task.id, run, null)
+                    return@launch
+                }
                 // A replacement file starts a new attempt only after the old parts are confirmed gone.
                 if (previous.transfer.started) {
                     if (!previous.transfer.requestCancel()) return@launch
@@ -1015,7 +1029,7 @@ class MainViewModel internal constructor(
     private fun recoverableUploadRun(session: AuthSession, id: Long, file: ResolvedLocalUploadFile, recovery: UploadRecovery? = null): UploadRun =
         UploadRun(file, MultipartUpload(recovery?.checkpoint) { checkpoint ->
             if (!session.isCurrent()) throw CancellationException("Upload account changed")
-            updateTransfer(id) { it.copy(uploadRecovery = UploadRecovery(file.parentId, checkpoint)) }
+            updateTransfer(id) { it.copy(sourceUri = file.uri, uploadRecovery = UploadRecovery(file.parentId, checkpoint)) }
             val task = uiState.value.transfers.firstOrNull { it.id == id }
                 ?: throw CancellationException("Upload removed")
             transferHistoryCoordinator.persistDurably(task)
@@ -1054,7 +1068,8 @@ class MainViewModel internal constructor(
                     }
                 } else {
                     if (summary != null && summary.firstError == null) summary.firstError = error
-                    updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED, canRetryUpload = true,
+                    updateTransfer(taskId) { it.copy(status = TransferStatus.FAILED,
+                        canRetryUpload = transfer.canRetry && (error !is ApiException || error.status != 409),
                         errorMessage = error.readableMessage()) }
                 }
             } finally {

@@ -48,6 +48,9 @@ class StorageDownloadControllerTest {
     private ScopedCollectionTrashService scopedCollectionTrashService;
 
     @Mock
+    private com.alicia.cloudstorage.api.service.StorageDirectUploadService directUploads;
+
+    @Mock
     private ShareLinkService shareLinkService;
 
     private MockMvc storageMockMvc;
@@ -62,7 +65,8 @@ class StorageDownloadControllerTest {
                         storageCommandService,
                         storageArchiveService,
                         storageMultipartUploadService,
-                        scopedCollectionTrashService
+                        scopedCollectionTrashService,
+                        directUploads
                 ))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

@@ -31,7 +31,16 @@ data class MultipartStatus(
     val status: String,
 )
 
-data class MultipartUploadCheckpoint(val attemptId: String, val request: MultipartUploadRequest?, val token: String?, val directStarted: Boolean = false)
+data class DirectUploadPlan(val parentId: Long?, val fileName: String, val fileSize: Long, val contentType: String, val sha256: String) {
+    fun isValid() = parentId?.let { it > 0L } != false && !fileName.isNullOrBlank() && fileName.length <= 255 &&
+        fileSize in 0..20L * 1024 * 1024 && !contentType.isNullOrBlank() && contentType.length <= 255 &&
+        sha256?.matches(Regex("[a-f0-9]{64}")) == true
+}
+
+data class DirectUploadStatus(val protocolVersion: Int, val requestId: String, val status: String, val node: StorageNode?)
+
+data class MultipartUploadCheckpoint(val attemptId: String, val request: MultipartUploadRequest?, val token: String?,
+    val directStarted: Boolean = false, val directRequest: DirectUploadPlan? = null, val cancelRequested: Boolean = false)
 data class UploadRecovery(val parentId: Long?, val checkpoint: MultipartUploadCheckpoint? = null)
 
 // One instance per transfer row. The create request is repeatable even if its response was lost.
@@ -42,14 +51,46 @@ internal class MultipartUpload(
     private val attemptId = restored?.let { UUID.fromString(it.attemptId) } ?: UUID.randomUUID()
     @Volatile private var request: MultipartUploadRequest? = restored?.request
     @Volatile private var token: String? = restored?.token
-    private suspend fun checkpoint() = saveCheckpoint(MultipartUploadCheckpoint(attemptId.toString(), request, token, directStarted))
-    @Volatile private var cancelRequested = false
+    private suspend fun checkpoint() = saveCheckpoint(MultipartUploadCheckpoint(attemptId.toString(), request, token, directStarted, directRequest, cancelRequested))
+    @Volatile private var cancelRequested = restored?.cancelRequested == true
     private var completing = false
-    private var directStarted = restored?.directStarted == true
+    @Volatile private var directStarted = restored?.directStarted == true
+    @Volatile private var directRequest = restored?.directRequest
     suspend fun markDirectStarted() { directStarted = true; checkpoint() }
 
-    val started get() = request != null
+    val started get() = request != null || directRequest != null
+    val multipartStarted get() = request != null
+    val canRetry get() = !directStarted || directRequest != null
     val cancelPending get() = cancelRequested
+
+    suspend fun directStatus(api: AliciaCloudService, auth: String): DirectUploadStatus? {
+        if (multipartStarted) return null
+        if (!canRetry) throw ApiException("上次上传结果尚未确认，请先到原目录核对文件，再新建上传任务。", 409)
+        val response = api.directUploadStatus(auth, attemptId.toString())
+        // A server without the protocol keeps the conservative, non-replayable legacy behavior.
+        if (response.code() == 404 && directRequest == null) return null
+        val state = response.requireBodyWithCloudError("读取上传结果失败，请联网后重试。")
+        check(state.protocolVersion == 1 && state.requestId == attemptId.toString()) { "上传结果与当前任务不一致。" }
+        when (state.status) {
+            "READY" -> Unit
+            "COMPLETED" -> checkNotNull(state.node) { "上传结果缺少文件信息。" }
+            "CANCELED" -> throw CancellationException("该上传任务已取消。")
+            "UNAVAILABLE" -> throw ApiException("原上传已完成，但文件已移动或删除，请核对文件列表。", 409)
+            else -> throw IOException("上传状态无法确认，请稍后重试。")
+        }
+        return state
+    }
+
+    suspend fun prepareDirect(plan: DirectUploadPlan, supported: Boolean): String? {
+        require(plan.isValid()) { "上传文件信息不正确。" }
+        require(directRequest == null || directRequest == plan) { "源文件内容、名称或目标目录已改变，请新建上传任务。" }
+        checkCancellation()
+        if (supported) directRequest = plan
+        directStarted = true
+        checkpoint() // Persist the same request id and immutable file plan before POST.
+        checkCancellation()
+        return attemptId.toString().takeIf { supported }
+    }
 
     @Synchronized fun requestCancel(): Boolean {
         if (completing) return false
@@ -74,6 +115,17 @@ internal class MultipartUpload(
 
     // A rejected abort may mean an earlier completion already committed its node.
     suspend fun abort(api: AliciaCloudService, authorization: String): Boolean {
+        if (directRequest != null) {
+            checkpoint()
+            val state = api.cancelDirectUpload(authorization, attemptId.toString())
+                .requireBodyWithCloudError("取消尚未完成，请联网重试。")
+            check(state.protocolVersion == 1 && state.requestId == attemptId.toString())
+            return when (state.status) {
+                "CANCELED" -> true
+                "COMPLETED", "UNAVAILABLE" -> false
+                else -> throw IOException("取消结果尚未确认，请联网重试。")
+            }
+        }
         val created = request ?: return true
         checkpoint()
         val uploadToken = token ?: api.createMultipart(authorization, created)

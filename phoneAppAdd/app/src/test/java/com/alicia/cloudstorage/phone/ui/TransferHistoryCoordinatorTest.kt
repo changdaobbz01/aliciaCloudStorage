@@ -58,6 +58,25 @@ class TransferHistoryCoordinatorTest {
         coordinator.close()
     }
 
+    @Test fun `supported direct checkpoint restores a safe retry and cancellation intent`() = runBlocking {
+        val json = """{"parentId":17,"checkpoint":{"attemptId":"d225b39f-235d-452e-b168-072d74588a3a","directStarted":true,"cancelRequested":true,"directRequest":{"parentId":17,"fileName":"small.txt","fileSize":3,"contentType":"text/plain","sha256":"${"a".repeat(64)}"}}}"""
+        val persistence = FakeTransferHistoryPersistence(initial = listOf(record(status = "RUNNING", transferredBytes = 1L).copy(kind = "UPLOAD", uploadRecoveryJson = json)))
+        val coordinator = coordinator(persistence)
+        val task = coordinator.activate("https://example.com", 7).single()
+        assertTrue(task.canRetryUpload); assertTrue(task.cancelPending)
+        assertEquals(17L, task.uploadRecovery!!.checkpoint!!.directRequest!!.parentId)
+        assertFalse(task.errorMessage.orEmpty().contains("先在原目录"))
+        coordinator.close()
+    }
+
+    @Test fun `direct checkpoint with a mismatched destination is not replayable`() = runBlocking {
+        val json = """{"parentId":17,"checkpoint":{"attemptId":"d225b39f-235d-452e-b168-072d74588a3a","directStarted":true,"directRequest":{"parentId":18,"fileName":"small.txt","fileSize":3,"contentType":"text/plain","sha256":"${"a".repeat(64)}"}}}"""
+        val persistence = FakeTransferHistoryPersistence(initial = listOf(record(status = "FAILED", transferredBytes = 1L).copy(kind = "UPLOAD", uploadRecoveryJson = json)))
+        val coordinator = coordinator(persistence)
+        assertFalse(coordinator.activate("https://example.com", 7).single().canRetryUpload)
+        coordinator.close()
+    }
+
     @Test
     fun `progress writes are coalesced and keep the newest task`() = runBlocking {
         val persistence = FakeTransferHistoryPersistence()

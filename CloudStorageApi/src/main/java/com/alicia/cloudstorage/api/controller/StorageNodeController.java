@@ -25,6 +25,8 @@ import com.alicia.cloudstorage.api.service.StorageMultipartUploadService;
 import com.alicia.cloudstorage.api.service.StorageQueryService;
 import com.alicia.cloudstorage.api.service.ScopedCollectionTrashService;
 import jakarta.servlet.http.HttpServletRequest;
+import com.alicia.cloudstorage.api.dto.DirectUploadStatusResponse;
+import com.alicia.cloudstorage.api.service.StorageDirectUploadService;
 import jakarta.validation.Valid;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;
@@ -61,19 +63,22 @@ public class StorageNodeController {
     private final StorageArchiveService storageArchiveService;
     private final StorageMultipartUploadService storageMultipartUploadService;
     private final ScopedCollectionTrashService scopedCollectionTrashService;
+    private final StorageDirectUploadService directUploads;
 
     public StorageNodeController(
             StorageQueryService storageQueryService,
             StorageCommandService storageCommandService,
             StorageArchiveService storageArchiveService,
             StorageMultipartUploadService storageMultipartUploadService,
-            ScopedCollectionTrashService scopedCollectionTrashService
+            ScopedCollectionTrashService scopedCollectionTrashService,
+            StorageDirectUploadService directUploads
     ) {
         this.storageQueryService = storageQueryService;
         this.storageCommandService = storageCommandService;
         this.storageArchiveService = storageArchiveService;
         this.storageMultipartUploadService = storageMultipartUploadService;
         this.scopedCollectionTrashService = scopedCollectionTrashService;
+        this.directUploads = directUploads;
     }
 
     /**
@@ -160,9 +165,25 @@ public class StorageNodeController {
     public StorageNodeSummaryResponse uploadFile(
             @RequestAttribute(PrincipalRequestAttributes.CURRENT_PRINCIPAL) CurrentPrincipal principal,
             @RequestParam(required = false) Long parentId,
-            @RequestPart("file") MultipartFile file
+            @RequestPart("file") MultipartFile file,
+            @RequestHeader(value = "X-Upload-Request-Id", required = false) String requestId
     ) {
-        return storageCommandService.uploadFile(principal.userId(), parentId, file);
+        return requestId == null ? storageCommandService.uploadFile(principal.userId(), parentId, file)
+                : directUploads.upload(principal.userId(), parentId, file, requestId);
+    }
+
+    @GetMapping("/files/direct/{requestId}")
+    public DirectUploadStatusResponse directUploadStatus(
+            @RequestAttribute(PrincipalRequestAttributes.CURRENT_PRINCIPAL) CurrentPrincipal principal,
+            @PathVariable String requestId) {
+        return directUploads.status(principal.userId(), requestId);
+    }
+
+    @DeleteMapping("/files/direct/{requestId}")
+    public DirectUploadStatusResponse cancelDirectUpload(
+            @RequestAttribute(PrincipalRequestAttributes.CURRENT_PRINCIPAL) CurrentPrincipal principal,
+            @PathVariable String requestId) {
+        return directUploads.cancel(principal.userId(), requestId);
     }
 
     /**
