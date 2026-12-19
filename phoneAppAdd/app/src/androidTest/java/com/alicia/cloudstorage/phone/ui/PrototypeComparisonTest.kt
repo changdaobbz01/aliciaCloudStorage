@@ -31,11 +31,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -80,6 +82,7 @@ class PrototypeComparisonTest {
         val mode = InstrumentationRegistry.getArguments().getString("prototypeComparison")
         assumeTrue(mode == "true" || mode == "compact-fab")
         val compactFab = mode == "compact-fab"
+        val homeLayoutsOnly = InstrumentationRegistry.getArguments().getString("homeLayoutsOnly") == "true"
         val captureCompact = InstrumentationRegistry.getArguments().getString("captureCompactPrototypes") == "true"
         val output = File(instrumentation.targetContext.cacheDir, "alicia-prototype-comparison").apply { mkdirs() }
         val imageFiles = arrayOf("avatar.png", "grid.png", "beam.png", "grid-small.png", "beam-small.png")
@@ -117,7 +120,7 @@ class PrototypeComparisonTest {
                 }
             }
             val addScenes = listOf(1, 4, 5, 9, 10)
-            val scenes = if (compactFab) addScenes else (1..15).toList()
+            val scenes = if (homeLayoutsOnly) listOf(1, 2, 4) else if (compactFab) addScenes else (1..15).toList()
             var firstAddInsets: Offset? = null
             for (index in scenes) {
                 compose.runOnIdle { scene.intValue = index }
@@ -139,6 +142,14 @@ class PrototypeComparisonTest {
                     }
                 }
                 compose.waitForIdle()
+                if (homeLayoutsOnly && index == 1) {
+                    compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+                    compose.onAllNodesWithContentDescription("搜索全盘文件").assertCountEquals(0)
+                    compose.onAllNodesWithText("搜索全盘文件").assertCountEquals(0)
+                }
+                if (homeLayoutsOnly && index == 4) {
+                    compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
+                }
                 if (index in addScenes) {
                     val frame = compose.onNodeWithTag("comparison-frame").fetchSemanticsNode().boundsInRoot
                     val add = compose.onNodeWithContentDescription("新增").fetchSemanticsNode().boundsInRoot

@@ -333,7 +333,6 @@ internal fun MainShell(
                 onRefresh = viewModel::refreshCurrentTab,
                 onOpenCategory = viewModel::applyFileCategory,
                 onOpenTrash = { viewModel.selectTab(AppTab.TRASH) },
-                onSearchFiles = viewModel::submitHomeFileSearch,
                 onOpenFiles = { viewModel.selectTab(AppTab.FILES) },
                 onOpenRecentNode = viewModel::revealNodeInFiles,
             )

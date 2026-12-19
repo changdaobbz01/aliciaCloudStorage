@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,11 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,6 +52,21 @@ import com.alicia.cloudstorage.phone.data.StorageNode
 import com.alicia.cloudstorage.phone.data.User
 
 private const val HOME_ASSISTANT_ART_ASPECT_RATIO = 1.8666667f
+private const val HOME_ASSISTANT_PERSON_SCALE = 0.97f
+
+internal data class HomeAssistantGeometry(val artworkOffsetY: Dp, val headerHeight: Dp)
+
+internal fun homeAssistantGeometry(width: Dp, aiChatOpen: Boolean): HomeAssistantGeometry {
+    // Original 1260px artwork: both poses end at y=604; the remaining canvas is transparent.
+    val scale = if (aiChatOpen) 1f else HOME_ASSISTANT_PERSON_SCALE
+    val translationY = if (aiChatOpen) 0.dp else 10.dp
+    val visibleTop = width * ((if (aiChatOpen) 65f else 62f) / 1260f) * scale + translationY
+    val offsetY = maxOf((-29).dp, -visibleTop)
+    return HomeAssistantGeometry(
+        artworkOffsetY = offsetY,
+        headerHeight = offsetY + width * (604f / 1260f) * scale + translationY,
+    )
+}
 
 @Composable
 internal fun HomeScreen(
@@ -68,9 +80,7 @@ internal fun HomeScreen(
     onOpenTrash: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenRecentNode: (StorageNode) -> Unit,
-    onSearchFiles: ((String) -> Unit)? = null,
 ) {
-    var searchText by rememberSaveable { mutableStateOf<String?>(null) }
     val avatarUrl = remember(baseUrl, user.id, user.avatarUrl) { resolveUserAvatarUrl(baseUrl, user) }
     val overview = home.overview
     val usedBytes = overview?.usedBytes ?: user.usedBytes
@@ -99,23 +109,7 @@ internal fun HomeScreen(
 
         item {
             Column(modifier = Modifier.padding(horizontal = pageInset)) {
-                SectionHeader(
-                    title = "文件分类",
-                    actionAsset = if (onSearchFiles != null) ReferenceAsset.SearchGray else null,
-                    actionDescription = "搜索全盘文件",
-                    onAction = { searchText = if (searchText == null) "" else null },
-                )
-                if (searchText != null && onSearchFiles != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FilesSearchField(
-                        value = searchText.orEmpty(),
-                        searchActive = false,
-                        placeholder = "搜索全盘文件",
-                        onValueChange = { searchText = it },
-                        onSearch = { onSearchFiles(searchText.orEmpty()) },
-                        onClear = { searchText = "" },
-                    )
-                }
+                SectionHeader(title = "文件分类")
                 Spacer(modifier = Modifier.height(12.dp))
                 HomeCategoryPanel(
                     onOpenCategory = onOpenCategory,
@@ -162,20 +156,20 @@ private fun HomeTopSection(
     pageInset: Dp,
     onClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val geometry = homeAssistantGeometry(maxWidth, aiChatOpen = false)
         HomeAssistantArtwork(
             aiChatOpen = false,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(y = (-29).dp)
+                .offset(y = geometry.artworkOffsetY)
                 .fillMaxWidth(),
         )
 
         Column(
             modifier = Modifier.padding(horizontal = pageInset),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            HomeHeroHeader()
+            HomeHeroHeader(height = geometry.headerHeight)
             HomeSpaceCard(
                 user = user,
                 avatarUrl = avatarUrl,
@@ -188,7 +182,7 @@ private fun HomeTopSection(
 }
 
 @Composable
-internal fun HomeHeroHeader(height: Dp = 153.dp) {
+internal fun HomeHeroHeader(height: Dp) {
     val narrow = LocalConfiguration.current.screenWidthDp < 360
     Box(
         modifier = Modifier
@@ -223,8 +217,8 @@ internal fun HomeAssistantArtwork(
                     Modifier.graphicsLayer {
                         // Keep the full waving pose visible below the scroll viewport's top edge.
                         transformOrigin = TransformOrigin(0f, 0f)
-                        scaleX = 0.97f
-                        scaleY = 0.97f
+                        scaleX = HOME_ASSISTANT_PERSON_SCALE
+                        scaleY = HOME_ASSISTANT_PERSON_SCALE
                         translationX = size.width * 0.068f
                         translationY = 10.dp.toPx()
                     }

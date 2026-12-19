@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,22 +55,23 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun AiChatPresentation(paddingValues: PaddingValues, content: @Composable (Modifier) -> Unit) {
     val pageInset = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 16.dp
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(paddingValues)
             .background(ScreenBackground),
     ) {
+        val geometry = homeAssistantGeometry(maxWidth, aiChatOpen = true)
         HomeAssistantArtwork(
             aiChatOpen = true,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(y = (-29).dp)
+                .offset(y = geometry.artworkOffsetY)
                 .fillMaxWidth(),
         )
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.padding(horizontal = pageInset)) {
-                HomeHeroHeader(height = 159.dp)
+                HomeHeroHeader(height = geometry.headerHeight)
             }
             content(Modifier.fillMaxWidth().weight(1f))
         }
