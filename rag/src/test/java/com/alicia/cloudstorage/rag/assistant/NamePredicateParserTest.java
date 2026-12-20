@@ -52,6 +52,32 @@ class NamePredicateParserTest {
     }
 
     @Test
+    void recognizesQuotedEqualityUsingWeiForFilesAndFolders() {
+        for (String message : new String[]{
+                "查找文件名为『归档  索引.txt』的文件。",
+                "只在『/交接区』检索名称为《归档  索引.txt》的文件。",
+                "搜索文件的名称为“归档  索引.txt”的文件。"
+        }) {
+            var predicate = NamePredicateParser.parseSearch(message).orElseThrow();
+            assertThat(predicate.mode()).as(message).isEqualTo("NAME_EXACT");
+            assertThat(predicate.value()).as(message).isEqualTo("归档  索引.txt");
+            assertThat(predicate.resultType()).as(message).isEqualTo("FILE");
+        }
+        var folder = NamePredicateParser.parseSearch("查找名称为『交接区』的文件夹。").orElseThrow();
+        assertThat(folder.mode()).isEqualTo("NAME_EXACT");
+        assertThat(folder.value()).isEqualTo("交接区");
+        assertThat(folder.resultType()).isEqualTo("FOLDER");
+    }
+
+    @Test
+    void keepsEqualityWordsInsideLiteralNames() {
+        var predicate = NamePredicateParser.parseSearch("查找文件名为『名称为“甲组”  索引.txt』的文件。").orElseThrow();
+        assertThat(predicate.value()).isEqualTo("名称为“甲组”  索引.txt");
+        assertThat(NamePredicateParser.parseSearch("查找『名称为《交接区》』这个文件。")).isEmpty();
+        assertThat(NamePredicateParser.parseSearch("文件名为未加引号.txt")).isEmpty();
+    }
+
+    @Test
     void preservesSpacesAndParticlesInsideQuotedPredicateValues() {
         NamePredicateParser.NamePredicate predicate = NamePredicateParser
                 .parse("删除名称包含“我的 项目”的文件")

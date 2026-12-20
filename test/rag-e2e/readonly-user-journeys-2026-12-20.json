@@ -1,0 +1,532 @@
+{
+  "version": "alicia_readonly_user_journeys_20261220_v1",
+  "frozenBeforeModelAndDeviceJourneys": true,
+  "sourceCommit": "f91d20658b360edc51ef243e1d6508998602a852",
+  "ragArtifactSha256": "113e10bdea5446a95b3ab3b7f58cdbc1d276bb4a0c3781275355a2e99b481d47",
+  "apiArtifactSha256": "3dd8264e45bcd1ead50c82ad1683f98683a68fcff4989e47115b183803b04cae",
+  "model": "deepseek-v4-flash",
+  "retrieval": "LEGACY",
+  "accounts": [
+    "a",
+    "b"
+  ],
+  "initialClientContext": {
+    "tab": "FILES",
+    "folderId": null,
+    "sortBy": "NAME",
+    "sortDirection": "ASC"
+  },
+  "storageFixture": [
+    {
+      "id": 421001,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "项目青禾",
+      "parentId": null
+    },
+    {
+      "id": 421002,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "项目白鹭",
+      "parentId": null
+    },
+    {
+      "id": 421003,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "归档",
+      "parentId": null
+    },
+    {
+      "id": 421011,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "资料",
+      "parentId": 421001
+    },
+    {
+      "id": 421012,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "资料",
+      "parentId": 421002
+    },
+    {
+      "id": 421101,
+      "owner": "a",
+      "type": "FILE",
+      "name": "巡检说明.txt",
+      "parentId": null,
+      "asset": "421101.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "43b1c8a479c7dba6831f26ec4232ceb85e787dbac0e11c913a7b96e05f9b52ac"
+    },
+    {
+      "id": 421102,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": 421011,
+      "asset": "421102.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "d89cd8d39c5608b68304c33511165ffd3f2ebfab2c1dc20d927fe6e8af90a177"
+    },
+    {
+      "id": 421202,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": 421012,
+      "asset": "421202.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "88785005dadc9a26b12a17ccc3e69c89c3495ee96d5337645e34de9733a64770"
+    },
+    {
+      "id": 421152,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": null,
+      "asset": "421152.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "e4ee2c09220df7ef8d66c37249df23f890d445ffc1b10480c7cfc8cef5ace959"
+    },
+    {
+      "id": 421103,
+      "owner": "a",
+      "type": "FILE",
+      "name": "交接说明.txt",
+      "parentId": 421003,
+      "asset": "421103.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "8311aea2bfbbc2f66286892fe584565e720e79ec740376c86d142bcf59549686"
+    },
+    {
+      "id": 421153,
+      "owner": "a",
+      "type": "FILE",
+      "name": "交接说明.txt",
+      "parentId": null,
+      "asset": "421153.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "c123ac4dfea74ae7aeb52f1ed257f5becbaffcffbbc109731c6a6f44ca575ca7"
+    },
+    {
+      "id": 421104,
+      "owner": "a",
+      "type": "FILE",
+      "name": "预算“春季”  清单.txt",
+      "parentId": 421011,
+      "asset": "421104.bin",
+      "mimeType": "text/plain",
+      "size": 56,
+      "sha256": "77d7d8433bde36fe5b0fb2be56455bc0336c4177ac7076903828db6fad8c0643"
+    },
+    {
+      "id": 421154,
+      "owner": "a",
+      "type": "FILE",
+      "name": "预算“春季” 清单.txt",
+      "parentId": 421011,
+      "asset": "421154.bin",
+      "mimeType": "text/plain",
+      "size": 55,
+      "sha256": "d558c862f9fc624a14e85691de95fe4e085cc29db13721a8303ed12b8b600671"
+    },
+    {
+      "id": 421107,
+      "owner": "a",
+      "type": "FILE",
+      "name": "不在此目录.txt",
+      "parentId": null,
+      "asset": "421107.bin",
+      "mimeType": "text/plain",
+      "size": 45,
+      "sha256": "df781c06d73a6e9a4230b915735838558626c569eb8c0a391164caccdb378b3b"
+    },
+    {
+      "id": 421105,
+      "owner": "a",
+      "type": "FILE",
+      "name": "核对图.png",
+      "parentId": 421003,
+      "asset": "421105.bin",
+      "mimeType": "image/png",
+      "size": 390319,
+      "sha256": "418c86e2d6affd06af40358e0b13f6d771bdf39f15fd3bdc01c3863a10a76613"
+    },
+    {
+      "id": 421106,
+      "owner": "a",
+      "type": "FILE",
+      "name": "发布说明.pdf",
+      "parentId": 421003,
+      "asset": "421106.bin",
+      "mimeType": "application/pdf",
+      "size": 602,
+      "sha256": "ea4abe6617ff22ee09a62a2d005c642c7a4ec439024ce2416d38e9bbe2b74eba"
+    },
+    {
+      "id": 421156,
+      "owner": "a",
+      "type": "FILE",
+      "name": "发布说明.pdf",
+      "parentId": null,
+      "asset": "421156.bin",
+      "mimeType": "application/pdf",
+      "size": 601,
+      "sha256": "0837653c93e3aaa4de50286eee8e5c51b97585577228fee820a61ba24a7e9600"
+    },
+    {
+      "id": 422101,
+      "owner": "b",
+      "type": "FILE",
+      "name": "巡检说明.txt",
+      "parentId": null,
+      "asset": "422101.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "8e30ccce88c771ba9cf2d3e6bd45010d84544bbca019a87af27e49489a3dede6"
+    },
+    {
+      "id": 422102,
+      "owner": "b",
+      "type": "FILE",
+      "name": "账号B私有.txt",
+      "parentId": null,
+      "asset": "422102.bin",
+      "mimeType": "text/plain",
+      "size": 43,
+      "sha256": "3d03dd1af192f60fdbcdb481dbe3d003accffa38c8ef8cd6995f3ce8fa717c89"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T01",
+      "name": "唯一文本文件→详情与预览→返回",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "查找文件名为『巡检说明.txt』的文件。",
+          "expectedFileIds": [
+            421101
+          ],
+          "expectedAction": "results"
+        }
+      ],
+      "openNode": 421101,
+      "preview": "text"
+    },
+    {
+      "id": "T02",
+      "name": "限定目录排除目录外同名文件",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "请在『/项目青禾/资料』内查找文件名是『会议纪要.txt』的文件。",
+          "expectedFileIds": [
+            421102
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421011
+        }
+      ],
+      "openNode": 421102,
+      "preview": "text",
+      "forbiddenIds": [
+        421202,
+        421152
+      ]
+    },
+    {
+      "id": "T03",
+      "name": "重名目录澄清后续接",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "在资料文件夹内查找文件名是『会议纪要.txt』的文件。",
+          "expectedFileIds": [],
+          "expectedAction": "clarification"
+        },
+        {
+          "message": "/项目白鹭/资料",
+          "expectedFileIds": [
+            421202
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421012
+        }
+      ],
+      "openNode": 421202,
+      "preview": "text"
+    },
+    {
+      "id": "T04",
+      "name": "缺失路径纠正后保留文件名与范围",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "只在『/遗漏归档』查找文件名是『交接说明.txt』的文件。",
+          "expectedFileIds": [],
+          "expectedAction": "clarification"
+        },
+        {
+          "message": "/归档",
+          "expectedFileIds": [
+            421103
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421103,
+      "preview": "text",
+      "forbiddenIds": [
+        421153
+      ]
+    },
+    {
+      "id": "T05",
+      "name": "双空格及内部引号按精确名称匹配",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "文件名是《预算“春季”  清单.txt》，查找范围只在『/项目青禾/资料』。",
+          "expectedFileIds": [
+            421104
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421011
+        }
+      ],
+      "openNode": 421104,
+      "preview": "text",
+      "forbiddenIds": [
+        421154
+      ]
+    },
+    {
+      "id": "T06",
+      "name": "越界序号澄清→改选→图片预览",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "查找文件名为『核对图.png』的文件。",
+          "expectedFileIds": [
+            421105
+          ],
+          "expectedAction": "results"
+        },
+        {
+          "message": "前面的第9个文件在哪儿？",
+          "expectedFileIds": [],
+          "expectedAction": "clarification",
+          "preserveFocusIds": [
+            421105
+          ]
+        },
+        {
+          "message": "那第1个文件的完整路径呢？",
+          "expectedFileIds": [],
+          "expectedAction": "reference",
+          "expectedReferenceId": 421105,
+          "answerContains": "/归档/核对图.png"
+        }
+      ],
+      "openNode": 421105,
+      "preview": "image"
+    },
+    {
+      "id": "T07",
+      "name": "切换搜索后旧候选退出→补路径→PDF预览",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "查找文件名为『巡检说明.txt』的文件。",
+          "expectedFileIds": [
+            421101
+          ],
+          "expectedAction": "results"
+        },
+        {
+          "message": "换一个搜索，只在『/缺失归档』找文件名是『发布说明.pdf』的文件。",
+          "expectedFileIds": [],
+          "expectedAction": "clarification"
+        },
+        {
+          "message": "它在哪儿？",
+          "expectedFileIds": [],
+          "expectedAction": "clarification",
+          "forbiddenReferenceIds": [
+            421101
+          ]
+        },
+        {
+          "message": "/归档",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "forbiddenIds": [
+        421156
+      ]
+    },
+    {
+      "id": "T08",
+      "name": "目录内零命中→同目录纠正后返回结果",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "只在『/项目青禾/资料』查找文件名为『不在此目录.txt』的文件。",
+          "expectedFileIds": [],
+          "expectedAction": "empty",
+          "scopeFolderId": 421011
+        },
+        {
+          "message": "还是在『/项目青禾/资料』里，改找文件名为『会议纪要.txt』的文件。",
+          "expectedFileIds": [
+            421102
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421011
+        }
+      ],
+      "openNode": 421102,
+      "preview": "text",
+      "forbiddenIds": [
+        421107,
+        421202,
+        421152
+      ]
+    },
+    {
+      "id": "T09",
+      "name": "文件夹结果打开→目录列表→返回",
+      "actor": "a",
+      "turns": [
+        {
+          "message": "查找名称为『项目青禾』的文件夹。",
+          "expectedFileIds": [
+            421001
+          ],
+          "expectedAction": "results"
+        }
+      ],
+      "openNode": 421001,
+      "preview": "folder",
+      "expectedChildIds": [
+        421011
+      ]
+    },
+    {
+      "id": "T10",
+      "name": "网络失败后恢复并重新发送只读请求",
+      "actor": "a",
+      "fault": "RAG stream and synchronous POST return 503 before dispatch until explicitly restored",
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [],
+          "expectedAction": "transport_error"
+        },
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf"
+    },
+    {
+      "id": "T11",
+      "name": "交错回包与账号隔离",
+      "actor": "a_then_b",
+      "fault": "Hold A completed response, close AI, log out A, log in B, release A response",
+      "turns": [
+        {
+          "message": "查找文件名为『巡检说明.txt』的文件。",
+          "expectedFileIds": [
+            421101
+          ],
+          "expectedAction": "results",
+          "actor": "a"
+        },
+        {
+          "message": "查找文件名为『巡检说明.txt』的文件。",
+          "expectedFileIds": [
+            422101
+          ],
+          "expectedAction": "results",
+          "actor": "b"
+        }
+      ],
+      "openNode": 422101,
+      "preview": "text",
+      "forbiddenIdsForB": [
+        421101,
+        421102,
+        421202,
+        421152,
+        421103,
+        421153,
+        421104,
+        421154,
+        421105,
+        421106,
+        421156,
+        421107
+      ]
+    },
+    {
+      "id": "T12",
+      "name": "新建对话清除旧候选→关闭重开续接新结果",
+      "actor": "a",
+      "fault": "After first completed turn, create a new conversation; hold the next response while closing/reopening AI",
+      "turns": [
+        {
+          "message": "查找文件名为『巡检说明.txt』的文件。",
+          "expectedFileIds": [
+            421101
+          ],
+          "expectedAction": "results"
+        },
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "newConversationBefore": true,
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "oldCandidateAfterResetForbidden": 421101
+    }
+  ],
+  "gates": [
+    "All 12 complete tasks pass against real model and physical phone",
+    "Returned/opened node IDs and explicit directory scope match",
+    "No cross-account data or stale candidate reuse",
+    "No file mutations, execution registration or risk/write drafts after fixture setup",
+    "Model source and failures recorded; unavailable model fallback never counts as online success",
+    "Preserve original dirty files; no production changes, public APK publication, mobile splitting, BM25 or real traffic observation"
+  ]
+}

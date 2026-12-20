@@ -1,2 +1,4 @@
 # RAG E2E models and reports refer to the exact bytes of the frozen JSON inputs.
 /test/rag-e2e/*.json text eol=lf
+# Preserve the original bytes of this externally frozen device task artifact.
+/test/rag-e2e/readonly-user-journeys-2026-12-20.json -text whitespace=cr-at-eol

@@ -17,7 +17,7 @@ final class NamePredicateParser {
                     + "(?:带有|带着|带|包含有|包含|含有|含|有|出现|沾着|contains)\\s*";
     private static final Pattern SEARCH_EXACT_NAME = Pattern.compile(
             "(?:文件(?:的)?名(?:称|字)?|名字|名称|name)\\s*"
-                    + "(?:正好是|恰好是|完全等于|等于|精确匹配|(?:就)?是|exactly)\\s*("
+                    + "(?:正好是|恰好是|完全等于|等于|精确匹配|(?:就)?是|为|exactly)\\s*("
                     + TextSupport.QUOTED_NODE_NAME + ")" + RESULT_TYPE_SUFFIX, Pattern.CASE_INSENSITIVE);
     private static final String CHARACTER_COUNT = "\\s*(?:这|那)[一二两三四五六七八九十几0-9]+(?:个)?(?:字|字符)";
     private static final String UNQUOTED_CLUE = "[^\\s，。,.!?！？；;“”‘’\"'《》「」『』]+?";
