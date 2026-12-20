@@ -27,6 +27,7 @@ export type User = {
   status: UserStatus;
   createdAt: string;
   storageQuotaBytes: number | null;
+  maxUploadFileSizeBytes?: number;
   usedBytes: number;
   remainingBytes: number | null;
   appRoles: ApplicationRoles;

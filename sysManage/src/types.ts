@@ -21,6 +21,7 @@ export type User = {
   status: UserStatus;
   createdAt: string;
   storageQuotaBytes: number | null;
+  maxUploadFileSizeBytes?: number;
   usedBytes: number;
   remainingBytes: number | null;
   appRoles: ApplicationRoles;
@@ -357,6 +358,7 @@ export type AppPackageInfo = {
 
 export type UpdateUserStorageQuotaPayload = {
   storageQuotaBytes: number;
+  maxUploadFileSizeBytes?: number;
 };
 
 export type UpdateProfilePayload = {

@@ -308,7 +308,7 @@ assertIncludesInOrder(
   [
     'const storageQuotaBytes = gigabytesToBytes(values.storageQuotaGb);',
     'if (storageQuotaBytes < target.usedBytes) {',
-    'const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes }, requestToken);',
+    'const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes, maxUploadFileSizeBytes }, requestToken);',
   ],
   'cloud console quota submit must convert GiB input to backend bytes',
 );
@@ -377,9 +377,9 @@ assertIncludesInOrder(
     'const target = quotaTarget;',
     'const requestToken = authToken;',
     "const requestKey = createCloudUserMutationRequestKey('quota', requestToken, isAdmin, target.id);",
-    'const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes }, requestToken);',
+    'const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes, maxUploadFileSizeBytes }, requestToken);',
     "if (!isCurrentCloudUserMutationRequest(requestKey, 'quota', target.id)) {",
-    "message.success('已更新用户云盘额度。');",
+    "message.success('已更新用户云盘额度与上传上限。');",
     "if (isCurrentCloudUserMutationRequest(requestKey, 'quota', target.id)) {",
   ],
   'cloud console quota mutations must ignore stale auth admin scope',

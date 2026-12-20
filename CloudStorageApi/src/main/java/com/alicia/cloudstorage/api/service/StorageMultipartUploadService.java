@@ -84,6 +84,7 @@ public class StorageMultipartUploadService {
         int totalChunks = requirePositiveInt(request.totalChunks(), "分片数量不能为空。", "分片数量必须大于 0。");
 
         validateChunkPlan(fileSize, chunkSize, totalChunks);
+        storageQuotaService.validateSingleFileUpload(userId, fileSize);
         storageQuotaService.validateUploadFits(userId, fileSize);
 
         Long parentScopeId = parentId == null ? 0L : parentId;
@@ -130,6 +131,7 @@ public class StorageMultipartUploadService {
         MultipartUploadSession session = loadSession(userId, uploadToken);
         validateSessionInProgress(session);
         validatePartNumber(session, partNumber);
+        storageQuotaService.validateSingleFileUpload(userId, session.getFileSize());
 
         long contentLength = servletRequest.getContentLengthLong();
         validatePartSize(session, partNumber, contentLength);
@@ -172,6 +174,7 @@ public class StorageMultipartUploadService {
                 session.getParentId(),
                 session.getFileName()
         );
+        storageQuotaService.validateSingleFileUpload(userId, session.getFileSize());
         storageQuotaService.validateUploadFits(userId, session.getFileSize());
 
         List<MultipartUploadPart> parts = multipartUploadPartRepository.findBySessionIdOrderByPartNumberAsc(session.getId());

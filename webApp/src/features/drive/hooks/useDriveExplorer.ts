@@ -728,14 +728,15 @@ export function useDriveExplorer({ authToken, activeView, message, onStorageChan
   ) {
     const fingerprint = await createUploadFingerprint(task.file);
     ensureCurrentUploadBatch(requestKey, token);
-    const totalChunks = Math.ceil(task.file.size / MULTIPART_CHUNK_SIZE_BYTES);
+    const chunkSize = Math.max(MULTIPART_CHUNK_SIZE_BYTES, Math.ceil(task.file.size / 10_000));
+    const totalChunks = Math.ceil(task.file.size / chunkSize);
     const session = await createMultipartUpload(
       {
         parentId: task.parentId,
         fileName: task.file.name,
         fileSize: task.file.size,
         contentType: task.file.type || null,
-        chunkSize: MULTIPART_CHUNK_SIZE_BYTES,
+        chunkSize,
         totalChunks,
         fingerprint,
       },

@@ -16,8 +16,18 @@ public record UserProfileResponse(
         Long storageQuotaBytes,
         long usedBytes,
         Long remainingBytes,
-        Map<String, String> appRoles
+        Map<String, String> appRoles,
+        Long maxUploadFileSizeBytes
 ) {
+
+    public UserProfileResponse(
+            Long id, String phoneNumber, String email, String nickname, String avatarUrl,
+            String homeBackgroundUrl, String role, String status, LocalDateTime createdAt,
+            Long storageQuotaBytes, long usedBytes, Long remainingBytes, Map<String, String> appRoles
+    ) {
+        this(id, phoneNumber, email, nickname, avatarUrl, homeBackgroundUrl, role, status, createdAt,
+                storageQuotaBytes, usedBytes, remainingBytes, appRoles, 1_073_741_824L);
+    }
 
     public UserProfileResponse(
             Long id,

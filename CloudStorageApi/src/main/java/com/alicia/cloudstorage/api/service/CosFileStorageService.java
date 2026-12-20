@@ -48,7 +48,7 @@ public class CosFileStorageService {
     private final String region;
     private final String bucket;
     private final String customDomain;
-    private final long maxFileSizeBytes;
+    private final StorageQuotaService storageQuotaService;
     private final long presignedUrlExpireSeconds;
 
     public CosFileStorageService(
@@ -57,7 +57,7 @@ public class CosFileStorageService {
             @Value("${alicia.cos.region:ap-shanghai}") String region,
             @Value("${alicia.cos.bucket:}") String bucket,
             @Value("${alicia.cos.custom-domain:}") String customDomain,
-            @Value("${alicia.cos.max-file-size-bytes:104857600}") long maxFileSizeBytes,
+            StorageQuotaService storageQuotaService,
             @Value("${alicia.cos.presigned-url-expire-seconds:600}") long presignedUrlExpireSeconds
     ) {
         this.secretId = secretId;
@@ -65,7 +65,7 @@ public class CosFileStorageService {
         this.region = region;
         this.bucket = bucket;
         this.customDomain = customDomain;
-        this.maxFileSizeBytes = maxFileSizeBytes;
+        this.storageQuotaService = storageQuotaService;
         this.presignedUrlExpireSeconds = presignedUrlExpireSeconds;
     }
 
@@ -74,7 +74,7 @@ public class CosFileStorageService {
      */
     public StoredCosFile uploadUserFile(Long userId, MultipartFile file, String fileName) {
         validateCosConfig();
-        validateUploadFile(file);
+        validateUploadFile(userId, file);
 
         String objectKey = buildObjectKey(userId, fileName);
         String contentType = resolveContentType(file.getContentType(), fileName);
@@ -245,7 +245,7 @@ public class CosFileStorageService {
             long chunkSize
     ) {
         validateCosConfig();
-        validateUploadFileSize(fileSize);
+        storageQuotaService.validateSingleFileUpload(userId, fileSize);
 
         String objectKey = buildObjectKey(userId, fileName);
         String contentType = resolveContentType(rawContentType, fileName);
@@ -447,12 +447,12 @@ public class CosFileStorageService {
     /**
      * 校验上传文件是否为空，以及大小是否超过系统限制。
      */
-    private void validateUploadFile(MultipartFile file) {
+    private void validateUploadFile(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("请选择要上传的文件。");
         }
 
-        validateUploadFileSize(file.getSize());
+        storageQuotaService.validateSingleFileUpload(userId, file.getSize());
     }
 
     private void validateAvatarFile(MultipartFile file) {
@@ -484,17 +484,6 @@ public class CosFileStorageService {
         String contentType = file.getContentType() == null ? "" : file.getContentType().trim().toLowerCase(Locale.ROOT);
         if (!List.of("image/jpeg", "image/png", "image/gif", "image/webp").contains(contentType)) {
             throw new IllegalArgumentException("主页背景图只支持 JPG、PNG、GIF 或 WebP 图片。");
-        }
-    }
-
-    private void validateUploadFileSize(long fileSize) {
-        if (fileSize <= 0) {
-            throw new IllegalArgumentException("请选择要上传的文件。");
-        }
-
-        if (fileSize > maxFileSizeBytes) {
-            long maxMb = Math.max(1L, maxFileSizeBytes / 1024 / 1024);
-            throw new IllegalArgumentException("文件大小不能超过 " + maxMb + " MB。");
         }
     }
 

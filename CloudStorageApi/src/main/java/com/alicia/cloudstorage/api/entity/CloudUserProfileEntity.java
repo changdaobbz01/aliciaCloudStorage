@@ -23,6 +23,9 @@ public class CloudUserProfileEntity {
     @Column(name = "storage_quota_bytes", nullable = false)
     private Long storageQuotaBytes;
 
+    @Column(name = "max_upload_file_size_bytes", nullable = false)
+    private Long maxUploadFileSizeBytes = 1_073_741_824L;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -55,6 +58,14 @@ public class CloudUserProfileEntity {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getMaxUploadFileSizeBytes() {
+        return maxUploadFileSizeBytes;
+    }
+
+    public void setMaxUploadFileSizeBytes(Long maxUploadFileSizeBytes) {
+        this.maxUploadFileSizeBytes = maxUploadFileSizeBytes;
     }
 
     public LocalDateTime getUpdatedAt() {

@@ -28,11 +28,10 @@ public class CloudProfileStorageQuotaAccountReader implements StorageQuotaAccoun
     @Override
     public StorageQuotaAccount requireAccount(Long userId) {
         IdentityUserSnapshot account = identityUserGateway.getUser(userId);
-        Long storageQuotaBytes = cloudUserProfileRepository.findById(userId)
-                .map(CloudUserProfileEntity::getStorageQuotaBytes)
-                .orElse(null);
-
-        return new StorageQuotaAccount(account.id(), account.role(), account.appRoles(), storageQuotaBytes);
+        CloudUserProfileEntity profile = cloudUserProfileRepository.findById(userId).orElse(null);
+        return new StorageQuotaAccount(account.id(), account.role(), account.appRoles(),
+                profile == null ? null : profile.getStorageQuotaBytes(),
+                profile == null ? null : profile.getMaxUploadFileSizeBytes());
     }
 
     @Override

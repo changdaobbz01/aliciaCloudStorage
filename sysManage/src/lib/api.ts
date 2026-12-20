@@ -87,7 +87,7 @@ function statusToReadableError(status: number) {
     case 404:
       return '请求的资源不存在，可能已经被移动或删除。';
     case 413:
-      return '文件太大，当前最多支持上传 1GB 的文件。请换一个更小的文件后重试。';
+      return '上传请求过大，请重试或联系管理员核对上传上限。';
     case 415:
       return '上传内容格式不受支持。';
     case 429:

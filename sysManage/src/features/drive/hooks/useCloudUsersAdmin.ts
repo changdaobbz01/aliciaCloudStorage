@@ -7,6 +7,7 @@ import { bytesToGigabytes, formatFileSize, gigabytesToBytes } from '../driveShar
 
 export type CloudQuotaFormValues = {
   storageQuotaGb: number;
+  maxUploadFileSizeGb: number;
 };
 
 type UseCloudUsersAdminOptions = {
@@ -129,6 +130,7 @@ export function useCloudUsersAdmin({
     setQuotaTarget(user);
     quotaForm.setFieldsValue({
       storageQuotaGb: bytesToGigabytes(user.storageQuotaBytes),
+      maxUploadFileSizeGb: bytesToGigabytes(user.maxUploadFileSizeBytes ?? 1024 ** 3),
     });
     setQuotaModalOpen(true);
   }
@@ -162,6 +164,16 @@ export function useCloudUsersAdmin({
     try {
       const values = await quotaForm.validateFields();
       const storageQuotaBytes = gigabytesToBytes(values.storageQuotaGb);
+      const originalLimit = target.maxUploadFileSizeBytes;
+      if (originalLimit === undefined && values.maxUploadFileSizeGb !== 1) {
+        throw new Error('当前服务尚未支持修改单文件上传上限，请先升级服务端。');
+      }
+      const maxUploadFileSizeBytes = originalLimit === undefined ? undefined
+        : values.maxUploadFileSizeGb === bytesToGigabytes(originalLimit) ? originalLimit
+          : gigabytesToBytes(values.maxUploadFileSizeGb);
+      if (maxUploadFileSizeBytes !== undefined && (!Number.isSafeInteger(maxUploadFileSizeBytes) || maxUploadFileSizeBytes <= 0)) {
+        throw new Error('单文件上传上限必须大于 0。');
+      }
 
       if (storageQuotaBytes < target.usedBytes) {
         if (isCurrentCloudUserMutationRequest(requestKey, 'quota', target.id)) {
@@ -170,7 +182,7 @@ export function useCloudUsersAdmin({
         return;
       }
 
-      const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes }, requestToken);
+      const updatedUser = await updateUserStorageQuota(target.id, { storageQuotaBytes, maxUploadFileSizeBytes }, requestToken);
       if (!isCurrentCloudUserMutationRequest(requestKey, 'quota', target.id)) {
         return;
       }
@@ -183,7 +195,7 @@ export function useCloudUsersAdmin({
         onCurrentUserUpdate(updatedUser);
       }
 
-      message.success('已更新用户云盘额度。');
+      message.success('已更新用户云盘额度与上传上限。');
       resetQuotaModal();
       await loadUsers({ force: true });
     } catch (saveError) {

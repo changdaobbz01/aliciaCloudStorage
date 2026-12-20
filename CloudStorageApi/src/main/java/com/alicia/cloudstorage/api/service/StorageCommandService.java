@@ -96,6 +96,7 @@ public class StorageCommandService {
                 parentId,
                 requestedFileName
         );
+        storageQuotaService.validateSingleFileUpload(userId, file.getSize());
         storageQuotaService.validateUploadFits(userId, file.getSize());
 
         CosFileStorageService.StoredCosFile storedCosFile = cosFileStorageService.uploadUserFile(userId, file, fileName);

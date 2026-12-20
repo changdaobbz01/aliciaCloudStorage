@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 class CosFileStorageServiceTest {
 
@@ -15,7 +16,7 @@ class CosFileStorageServiceTest {
                 "ap-shanghai",
                 "alicia-cloud-storage-file-1320975974",
                 "files.windwindwind-alicia.cn",
-                1024L,
+                mock(StorageQuotaService.class),
                 600L
         );
 
@@ -37,7 +38,7 @@ class CosFileStorageServiceTest {
                 "ap-shanghai",
                 "alicia-cloud-storage-file-1320975974",
                 "https://files.windwindwind-alicia.cn/",
-                1024L,
+                mock(StorageQuotaService.class),
                 600L
         );
 
@@ -58,7 +59,7 @@ class CosFileStorageServiceTest {
                 "ap-shanghai",
                 "alicia-cloud-storage-file-1320975974",
                 "https://files.windwindwind-alicia.cn/assets",
-                1024L,
+                mock(StorageQuotaService.class),
                 600L
         );
 

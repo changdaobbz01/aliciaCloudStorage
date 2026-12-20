@@ -12,6 +12,16 @@ import org.junit.rules.TemporaryFolder
 class MultipartUploadTest {
     @get:Rule val files = TemporaryFolder()
 
+    @Test fun largeFilesStayWithinTenThousandParts() {
+        val gib = 1024L * 1024 * 1024
+        assertEquals(4L * 1024 * 1024, multipartChunkSize(gib))
+        for (size in listOf(40 * gib, 100 * gib, 1024 * gib)) {
+            val chunk = multipartChunkSize(size)
+            assertTrue((size - 1) / chunk + 1 <= 10_000)
+            assertTrue(chunk < gib)
+        }
+    }
+
     @Test fun resumeUsesServerPartsAndChecksTheirSizesBeforeSending() = runBlocking {
         val file = files.newFile()
         val chunk = 4 * 1024 * 1024

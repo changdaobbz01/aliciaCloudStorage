@@ -8,7 +8,8 @@ public record StorageQuotaAccount(
         Long userId,
         UserRole role,
         Map<String, String> appRoles,
-        Long storageQuotaBytes
+        Long storageQuotaBytes,
+        Long maxUploadFileSizeBytes
 ) {
 
     private static final String CLOUD_APP_CODE = "cloud";
@@ -24,6 +25,10 @@ public record StorageQuotaAccount(
 
     public StorageQuotaAccount(Long userId, UserRole role, Long storageQuotaBytes) {
         this(userId, role, Map.of(), storageQuotaBytes);
+    }
+
+    public StorageQuotaAccount(Long userId, UserRole role, Map<String, String> appRoles, Long storageQuotaBytes) {
+        this(userId, role, appRoles, storageQuotaBytes, null);
     }
 
     public StorageQuotaAccount {

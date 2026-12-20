@@ -10,6 +10,11 @@ import kotlinx.coroutines.ensureActive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
+internal fun multipartChunkSize(fileSize: Long): Long {
+    require(fileSize > 0) { "文件大小必须大于 0。" }
+    return maxOf(4L * 1024 * 1024, (fileSize - 1) / 10_000 + 1)
+}
+
 data class MultipartUploadRequest(
     val parentId: Long?,
     val fileName: String,
@@ -145,7 +150,8 @@ internal class MultipartUpload(
         parentId: Long?, mime: String?, sha256: String, resume: MultipartStatus?, onProgress: (TransferProgress) -> Unit,
     ): StorageNode {
         val size = file.length()
-        val chunk = 4L * 1024 * 1024
+        // Keep existing recovery plans stable; enlarge new plans only when needed.
+        val chunk = request?.chunkSize ?: multipartChunkSize(size)
         val count = (size - 1) / chunk + 1
         require(count in 1..10000) { "文件超过分片上传大小上限。" }
         val plan = MultipartUploadRequest(parentId, fileName, size, mime, chunk, count.toInt(), "$attemptId-$sha256")

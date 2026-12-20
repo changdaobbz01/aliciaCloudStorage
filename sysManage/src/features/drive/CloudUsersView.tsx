@@ -167,6 +167,9 @@ export default function CloudUsersView({
             <Typography.Text className="table-secondary-text">
               剩余 {formatNullableBytes(user.remainingBytes)}
             </Typography.Text>
+            <Typography.Text className="table-secondary-text">
+              单文件上限 {formatFileSize(user.maxUploadFileSizeBytes ?? BYTES_PER_GIB)}
+            </Typography.Text>
           </div>
         );
       },
@@ -292,6 +295,17 @@ export default function CloudUsersView({
             ]}
           >
             <InputNumber min={quotaMinimum} precision={2} step={1} addonAfter="GB" className="quota-input" />
+          </Form.Item>
+          <Form.Item
+            name="maxUploadFileSizeGb"
+            label="单文件上传上限"
+            extra="默认 1 GB。每个文件均受此上限约束，上传同时需要足够的网盘剩余空间。"
+            rules={[
+              { required: true, message: '请输入单文件上传上限。' },
+              { type: 'number', min: 0.01, message: '单文件上传上限必须大于 0。' },
+            ]}
+          >
+            <InputNumber min={0.01} precision={2} step={1} addonAfter="GB" className="quota-input" />
           </Form.Item>
         </Form>
       </Modal>

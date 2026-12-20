@@ -91,6 +91,32 @@ class CloudUserProfileServiceTest {
     }
 
     @Test
+    void oldQuotaClientPreservesAnExistingUploadLimit() {
+        CloudUserProfileEntity profile = cloudProfile(77L, null, 1024L);
+        profile.setMaxUploadFileSizeBytes(512L);
+        when(identityUserGateway.getUser(77L)).thenReturn(identityUserSnapshot(77L, UserRole.USER));
+        when(cloudUserProfileRepository.findById(77L)).thenReturn(Optional.of(profile));
+        when(storageQuotaService.normalizeQuotaBytes(eq(4096L), anyString())).thenReturn(4096L);
+        when(cloudUserProfileRepository.save(any(CloudUserProfileEntity.class))).thenAnswer(i -> i.getArgument(0));
+        var updated = cloudUserProfileService.updateUserStorageQuota(77L, new AdminUpdateUserQuotaRequest(4096L));
+        assertThat(updated.maxUploadFileSizeBytes()).isEqualTo(512L);
+    }
+
+    @Test
+    void administratorUpdatesQuotaAndUploadLimitTogether() {
+        CloudUserProfileEntity profile = cloudProfile(77L, null, 1024L);
+        when(identityUserGateway.getUser(77L)).thenReturn(identityUserSnapshot(77L, UserRole.USER));
+        when(cloudUserProfileRepository.findById(77L)).thenReturn(Optional.of(profile));
+        when(storageQuotaService.normalizeQuotaBytes(eq(4096L), anyString())).thenReturn(4096L);
+        when(storageQuotaService.normalizeQuotaBytes(eq(2048L), eq("单文件上传上限"))).thenReturn(2048L);
+        when(cloudUserProfileRepository.save(any(CloudUserProfileEntity.class))).thenAnswer(i -> i.getArgument(0));
+        var updated = cloudUserProfileService.updateUserStorageQuota(77L, new AdminUpdateUserQuotaRequest(4096L, 2048L));
+        assertThat(updated.storageQuotaBytes()).isEqualTo(4096L);
+        assertThat(updated.maxUploadFileSizeBytes()).isEqualTo(2048L);
+        assertThat(profile.getMaxUploadFileSizeBytes()).isEqualTo(2048L);
+    }
+
+    @Test
     void updateUserQuotaAllowsCloudApplicationAdminAccounts() {
         CloudUserProfileEntity profile = cloudProfile(91L, null, 2048L);
 

@@ -94,6 +94,11 @@ public class CloudUserProfileService {
         long storageQuotaBytes = storageQuotaService.normalizeQuotaBytes(request.storageQuotaBytes(), "用户最大存储额度");
         storageQuotaService.validateQuotaAssignment(userId, storageQuotaBytes);
 
+        if (request.maxUploadFileSizeBytes() != null) {
+            long uploadLimit = storageQuotaService.normalizeQuotaBytes(request.maxUploadFileSizeBytes(), "单文件上传上限");
+            profile.setMaxUploadFileSizeBytes(uploadLimit);
+        }
+
         profile.setStorageQuotaBytes(storageQuotaBytes);
         return toCloudUserProfile(cloudUserProfileRepository.save(profile));
     }
@@ -155,7 +160,8 @@ public class CloudUserProfileService {
                 quotaBytes,
                 usedBytes,
                 Math.max(0L, quotaBytes - usedBytes),
-                account.appRoles()
+                account.appRoles(),
+                cloudProfile.maxUploadFileSizeBytes()
         );
     }
 
@@ -185,7 +191,8 @@ public class CloudUserProfileService {
         return new CloudUserProfile(
                 profile.getIdentityUserId(),
                 profile.getHomeBackgroundUrl(),
-                profile.getStorageQuotaBytes()
+                profile.getStorageQuotaBytes(),
+                profile.getMaxUploadFileSizeBytes()
         );
     }
 
@@ -230,7 +237,11 @@ public class CloudUserProfileService {
     public record CloudUserProfile(
             Long userId,
             String homeBackgroundUrl,
-            Long storageQuotaBytes
+            Long storageQuotaBytes,
+            Long maxUploadFileSizeBytes
     ) {
+        public CloudUserProfile(Long userId, String homeBackgroundUrl, Long storageQuotaBytes) {
+            this(userId, homeBackgroundUrl, storageQuotaBytes, StorageQuotaService.DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES);
+        }
     }
 }

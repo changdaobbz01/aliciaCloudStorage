@@ -89,4 +89,27 @@ class StorageQuotaServiceTest {
         assertThat(storageQuotaService.getTotalAllocatedQuotaBytes()).isEqualTo(8_192L);
         verify(storageQuotaAccountReader).getTotalAllocatedQuotaBytes();
     }
+
+    @Test
+    void uploadLimitDefaultsToOneGibWithoutAnExistingProfile() {
+        when(storageQuotaAccountReader.requireAccount(7L))
+                .thenReturn(new StorageQuotaAccount(7L, UserRole.USER, null));
+        storageQuotaService.validateSingleFileUpload(7L, 1_073_741_824L);
+        assertThatThrownBy(() -> storageQuotaService.validateSingleFileUpload(7L, 1_073_741_825L))
+                .hasMessageContaining("1.0 GB");
+    }
+
+    @Test
+    void uploadLimitIsPerAccountAndTakesEffectWithoutRestart() {
+        when(storageQuotaAccountReader.requireAccount(7L)).thenReturn(
+                new StorageQuotaAccount(7L, UserRole.USER, Map.of(), 10_240L, 2048L),
+                new StorageQuotaAccount(7L, UserRole.USER, Map.of(), 10_240L, 4096L));
+        when(storageQuotaAccountReader.requireAccount(8L)).thenReturn(
+                new StorageQuotaAccount(8L, UserRole.ADMIN, Map.of(), 10_240L, 1024L));
+        assertThatThrownBy(() -> storageQuotaService.validateSingleFileUpload(7L, 2049L))
+                .hasMessageContaining("2.0 KB");
+        storageQuotaService.validateSingleFileUpload(7L, 4096L);
+        assertThatThrownBy(() -> storageQuotaService.validateSingleFileUpload(8L, 1025L))
+                .hasMessageContaining("1.0 KB");
+    }
 }

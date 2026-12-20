@@ -11,6 +11,8 @@ import java.util.Locale;
 @Transactional(readOnly = true)
 public class StorageQuotaService {
 
+    public static final long DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES = 1_073_741_824L;
+
     private final StorageQuotaAccountReader storageQuotaAccountReader;
     private final StorageNodeRepository storageNodeRepository;
     private final long systemTotalSpaceBytes;
@@ -54,6 +56,21 @@ public class StorageQuotaService {
 
     public long getUserQuotaBytes(Long userId) {
         return storageQuotaAccountReader.requireAccount(userId).quotaBytesOrDefault(defaultUserQuotaBytes);
+    }
+
+    public long getMaxUploadFileSizeBytes(Long userId) {
+        Long limit = storageQuotaAccountReader.requireAccount(userId).maxUploadFileSizeBytes();
+        return limit == null ? DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES : limit;
+    }
+
+    public void validateSingleFileUpload(Long userId, long fileSize) {
+        if (fileSize <= 0) {
+            throw new IllegalArgumentException("请选择要上传的文件。");
+        }
+        long limit = getMaxUploadFileSizeBytes(userId);
+        if (fileSize > limit) {
+            throw new IllegalArgumentException("单文件上传上限为 " + formatBytes(limit) + "，请联系管理员调整。");
+        }
     }
 
     public long getUsedBytes(Long userId) {
