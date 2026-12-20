@@ -134,8 +134,8 @@ android {
         applicationId = "com.alicia.cloudstorage.phone"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "0.1.17"
+        versionCode = 19
+        versionName = "0.1.18"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val apiBaseUrl = resolveApiBaseUrl(project)
