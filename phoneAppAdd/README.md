@@ -139,6 +139,8 @@ $env:ALICIA_STORAGE_API_BASE_URL="https://windwindwind-alicia.cn"
 
 ## 界面模块
 
+AI 对话中断恢复沿用现有输入框和发送按钮。失败或 final 前断流时恢复问题，由用户主动重发；收到 final 后连接断开仍保留结果。当前会话按账号 ID、API 和 RAG 地址保存有界检查点，最多保留最近 8 条消息及每条 20 个文件结果，不保存令牌、签名地址、附件选择或执行确认控件。实际结束进程时，未完成请求会清除不确定的会话、恢复原问题及目录上下文，并明确提示确认后重发；已完成的只读会话可在登录续期后继续。旧的无账号归属会话 ID 在首次读取时丢弃。[隔离真机验收](scripts/conversation-recovery/README.md)
+
 `ui/AliciaCloudApp.kt` 负责应用入口、身份分支、全局消息和弹层。登录、注册和邮箱找回密码的界面集中在 `ui/LoginScreen.kt` 与 `ui/PasswordRecoveryForm.kt`，通过参数和回调接入身份服务。
 
 文件操作弹层位于 `ui/FileOperationSheets.kt`，包含上传、新建文件夹、文件操作菜单和移动目标选择。文件操作菜单可纵向滚动，窄屏中的最后一项可完整滚动到视口内；菜单内容、配色和业务回调沿用原实现。确认、预览和更新提示及进度位于 `ui/AppDialogs.kt`，更新下载中的按钮和返回行为继续沿用原限制。

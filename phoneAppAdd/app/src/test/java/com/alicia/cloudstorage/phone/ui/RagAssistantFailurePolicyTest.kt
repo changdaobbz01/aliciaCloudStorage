@@ -78,11 +78,11 @@ class RagAssistantFailurePolicyTest {
     }
 
     @Test
-    fun `unexpected stream protocol failure may use regular request`() {
+    fun `unexpected stream protocol failure does not repeat an uncertain request`() {
         val failure = IllegalStateException("流式响应缺少最终结果。")
             .toRagAssistantFailure()
 
         assertEquals("安安暂时没有回应，请稍后再试。", failure.userMessage)
-        assertTrue(failure.retryWithoutStreaming)
+        assertFalse(failure.retryWithoutStreaming)
     }
 }

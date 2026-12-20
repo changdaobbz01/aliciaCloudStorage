@@ -9,6 +9,9 @@ import com.alicia.cloudstorage.phone.data.RagAssistantClientContext
 import com.alicia.cloudstorage.phone.data.RagAssistantClientEvent
 import com.alicia.cloudstorage.phone.data.RagBackendActionDraft
 import com.alicia.cloudstorage.phone.data.RagConversationStore
+import com.alicia.cloudstorage.phone.data.RagConversationCheckpoint
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.alicia.cloudstorage.phone.data.ApiException
 import com.alicia.cloudstorage.phone.data.RagExecutionClient
 import com.alicia.cloudstorage.phone.data.RagExecutionGateway
@@ -16,6 +19,7 @@ import com.alicia.cloudstorage.phone.data.RagExecutionResponse
 import com.alicia.cloudstorage.phone.data.RagFeedbackCategory
 import com.alicia.cloudstorage.phone.data.RagFeedbackReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,7 +27,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +47,7 @@ internal class RagAssistantViewModel(
             messages = initialRagMessages(),
             draft = "",
             online = true,
+            sending = true,
         ),
     )
     val uiState = _uiState.asStateFlow()
@@ -62,15 +66,46 @@ internal class RagAssistantViewModel(
     private var nextMessageId = 10L
     private val pendingActionMetadata = mutableMapOf<Long, RagBackendActionDraft>()
     private val clientUploadTracker = AiChatClientUploadTracker()
+    private var checkpointJob: Job? = null
+    private var pendingMessage: String? = null
+    private var retryMessage: String? = null
+    private var retryContext: RagAssistantClientContext? = null
+    private var requestGeneration = 0L
 
     init {
         viewModelScope.launch {
-            conversationId = conversationStore.conversationIdFlow().first()
+            val saved = runCatching { conversationStore.claim() }.getOrElse {
+                if (it is CancellationException) throw it
+                RagConversationCheckpoint()
+            }
+            val interrupted = !saved.pendingMessage.isNullOrBlank()
+            conversationId = saved.conversationId.takeUnless { interrupted }
+            retryMessage = saved.pendingMessage ?: saved.retryMessage
+            retryContext = retryMessage?.let {
+                RagAssistantClientContext(currentFolderId = saved.folderId, currentFolderPath = saved.folderPath)
+            }
+            val messages = if (interrupted) {
+                initialRagMessages() + AiChatMessage(
+                    id = allocateMessageId(), author = AiChatAuthor.ASSISTANT,
+                    text = "上次请求已中断，问题已放回输入框。请确认后重新发送。",
+                )
+            } else restoreMessages(saved.messagesJson)
+            nextMessageId = maxOf(nextMessageId, (messages.maxOfOrNull { it.id } ?: 0L) + 1L)
+            _uiState.value = AiChatUiState(
+                messages = messages, draft = saved.pendingMessage ?: saved.draft,
+                online = true, sending = false,
+            )
+            saveCheckpoint()
         }
     }
 
     fun updateDraft(value: String) {
+        if (value != retryMessage) {
+            retryMessage = null
+            retryContext = null
+        }
         _uiState.update { state -> state.copy(draft = value) }
+        saveCheckpointSoon()
     }
 
     suspend fun reportRecognition(messageId: Long, ref: RagFeedbackReference, category: RagFeedbackCategory) {
@@ -102,6 +137,11 @@ internal class RagAssistantViewModel(
 
     fun startNewConversation() {
         viewModelScope.launch {
+            requestGeneration++
+            checkpointJob?.cancel()
+            pendingMessage = null
+            retryMessage = null
+            retryContext = null
             conversationId = null
             pendingActionMetadata.clear()
             clientUploadTracker.clear()
@@ -160,6 +200,12 @@ internal class RagAssistantViewModel(
         if (message.isBlank() || uiState.value.sending) {
             return
         }
+        val generation = ++requestGeneration
+        val requestContext = retryContext?.takeIf { retryMessage == message } ?: currentClientContext()
+        checkpointJob?.cancel()
+        pendingMessage = message
+        retryMessage = message
+        retryContext = requestContext
 
         val userMessage = AiChatMessage(
             id = allocateMessageId(),
@@ -177,6 +223,7 @@ internal class RagAssistantViewModel(
         }
 
         viewModelScope.launch {
+            saveCheckpoint()
             val assistantMessageId = allocateMessageId()
             var finalResponseHandled = false
             var textDeltaStarted = false
@@ -196,9 +243,10 @@ internal class RagAssistantViewModel(
                     token = authToken,
                     message = message,
                     conversationId = conversationId,
-                    clientContext = currentClientContext(),
+                    clientContext = requestContext,
                     clientEvent = clientEvent,
                 ).collect { event ->
+                    if (generation != requestGeneration) return@collect
                     when (event.type?.trim()?.lowercase()) {
                         "status" -> {
                             if (!textDeltaStarted) {
@@ -232,14 +280,10 @@ internal class RagAssistantViewModel(
                         }
                         "error" -> {
                             finalResponseHandled = true
-                            updateAssistantStreamingText(
-                                assistantMessageId,
-                                event.text.orEmpty().ifBlank { "这次请求没有及时完成，请稍后再试。" },
-                                replace = true,
-                            )
-                            _uiState.update { state ->
-                                state.copy(sending = false, online = true)
-                            }
+                            showConversationFailure(assistantMessageId, RagAssistantFailure(
+                                userMessage = event.text.orEmpty().ifBlank { "这次请求没有及时完成，请稍后再试。" },
+                                retryWithoutStreaming = false, markOffline = false,
+                            ))
                         }
                     }
                 }
@@ -250,6 +294,7 @@ internal class RagAssistantViewModel(
                 if (error is CancellationException) {
                     throw error
                 }
+                if (generation != requestGeneration || finalResponseHandled) return@onFailure
                 val streamFailure = error.toRagAssistantFailure()
                 if (!streamFailure.retryWithoutStreaming) {
                     showConversationFailure(assistantMessageId, streamFailure)
@@ -261,7 +306,7 @@ internal class RagAssistantViewModel(
                         token = authToken,
                         message = message,
                         conversationId = conversationId,
-                        clientContext = currentClientContext(),
+                        clientContext = requestContext,
                         clientEvent = clientEvent,
                     )
                 }.onSuccess { response ->
@@ -290,7 +335,6 @@ internal class RagAssistantViewModel(
             ?.takeIf { it.isNotBlank() }
         if (nextConversationId != null) {
             conversationId = nextConversationId
-            conversationStore.saveConversationId(nextConversationId)
         }
 
         val assistantMessage = response.toAssistantMessage(assistantMessageId).let { message ->
@@ -336,6 +380,10 @@ internal class RagAssistantViewModel(
                 pendingAttachments = if (clearPendingAttachments) emptyList() else state.pendingAttachments,
             )
         }
+        pendingMessage = null
+        retryMessage = null
+        retryContext = null
+        saveCheckpoint()
         if (clearPendingAttachments) {
             _composerAttachmentClearRequests.tryEmit(Unit)
         }
@@ -365,15 +413,19 @@ internal class RagAssistantViewModel(
     }
 
     private fun showConversationFailure(messageId: Long, failure: RagAssistantFailure) {
+        val failedInput = pendingMessage
+        pendingMessage = null
         _uiState.update { state ->
             state.copy(
                 messages = state.messages.map { existing ->
                     if (existing.id == messageId) existing.copy(text = failure.userMessage) else existing
                 },
                 sending = false,
+                draft = state.draft.ifBlank { failedInput.orEmpty() },
                 online = !failure.markOffline,
             )
         }
+        saveCheckpointSoon()
     }
 
     fun confirmReview(messageId: Long) {
@@ -983,6 +1035,42 @@ internal class RagAssistantViewModel(
 
     private fun allocateMessageId(): Long = nextMessageId++
 
+    private fun restorableMessages(messages: List<AiChatMessage>): List<AiChatMessage> =
+        messages.takeLast(8).map { message ->
+            AiChatMessage(
+                id = message.id, author = message.author, text = message.text.take(4096),
+                files = message.files.take(20).map { it.copy(selectionAction = null) },
+                resultSection = message.resultSection?.takeIf { it.mode == AiChatResultMode.SEARCH_RESULTS },
+            )
+        }
+
+    private fun restoreMessages(raw: String?): List<AiChatMessage> = runCatching {
+        val type = object : TypeToken<List<AiChatMessage>>() {}.type
+        val messages: List<AiChatMessage> = Gson().fromJson(raw, type) ?: emptyList()
+        restorableMessages(messages).ifEmpty { initialRagMessages() }
+    }.getOrElse { initialRagMessages() }
+
+    private suspend fun saveCheckpoint() {
+        val state = uiState.value
+        val context = retryContext ?: currentClientContext()
+        runCatching {
+            conversationStore.save(RagConversationCheckpoint(
+                conversationId = conversationId, draft = state.draft.take(16_384),
+                pendingMessage = pendingMessage?.take(16_384), retryMessage = retryMessage?.take(16_384),
+                folderId = context.currentFolderId, folderPath = context.currentFolderPath ?: "根目录",
+                messagesJson = Gson().toJson(restorableMessages(state.messages)),
+            ))
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    private fun saveCheckpointSoon() {
+        checkpointJob?.cancel()
+        checkpointJob = viewModelScope.launch {
+            delay(150)
+            saveCheckpoint()
+        }
+    }
+
     private fun currentClientContext(): RagAssistantClientContext = RagAssistantClientContext(
         currentFolderId = currentFolderId,
         currentFolderPath = currentFolderPath,
@@ -1013,13 +1101,15 @@ internal class RagAssistantViewModel(
             cloudExecutionEnabled: Boolean,
             confirmationMessage: String = DEFAULT_BACKEND_DRAFT_CONFIRMATION_MESSAGE,
             authToken: String,
+            userId: Long,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return RagAssistantViewModel(
                         client = RagAssistantClient(),
-                        conversationStore = RagConversationStore(context.applicationContext),
+                        conversationStore = RagConversationStore(context.applicationContext,
+                            RagConversationStore.scope(userId, apiBaseUrl, ragBaseUrl)),
                         executionGateway = RagExecutionClient(),
                         ragBaseUrl = ragBaseUrl,
                         ragExecutionBaseUrl = ragExecutionBaseUrl,

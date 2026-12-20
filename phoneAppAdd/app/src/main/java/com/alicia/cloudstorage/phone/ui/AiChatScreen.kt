@@ -110,6 +110,7 @@ internal fun AiChatRoute(
     cloudExecutionEnabled: Boolean = BuildConfig.RAG_CLOUD_EXECUTION_ENABLED,
     confirmationMessage: String = BuildConfig.RAG_CONFIRMATION_MESSAGE,
     authToken: String = "",
+    userId: Long,
     userAvatarUrl: String? = null,
     userDisplayName: String = "用户",
     currentFolderId: Long? = null,
@@ -123,8 +124,9 @@ internal fun AiChatRoute(
         cloudExecutionEnabled,
         confirmationMessage,
         authToken,
+        userId,
     ) {
-        "rag-assistant-${ragBaseUrl.hashCode()}-${ragExecutionBaseUrl.hashCode()}-" +
+        "rag-assistant-$userId-${ragBaseUrl.hashCode()}-${ragExecutionBaseUrl.hashCode()}-" +
             "${apiBaseUrl.hashCode()}-$cloudExecutionEnabled-" +
             "${confirmationMessage.hashCode()}-${authToken.hashCode()}"
     }
@@ -138,6 +140,7 @@ internal fun AiChatRoute(
             cloudExecutionEnabled = cloudExecutionEnabled,
             confirmationMessage = confirmationMessage,
             authToken = authToken,
+            userId = userId,
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()

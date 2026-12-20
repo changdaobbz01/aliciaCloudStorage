@@ -485,6 +485,7 @@ internal fun MainShell(
                         authToken = uiState.authToken.orEmpty(),
                         userAvatarUrl = currentUserAvatarUrl,
                         userDisplayName = currentUser.nickname,
+                        userId = currentUser.id,
                         currentFolderId = uiState.files.currentFolderId,
                         currentFolderPath = uiState.files.breadcrumbs.joinToString("/") { crumb -> crumb.label },
                         cloudExecutionEnabled = BuildConfig.RAG_CLOUD_EXECUTION_ENABLED && currentUser.isRagAdmin,
@@ -789,6 +790,7 @@ private fun AiChatHostScreen(
     authToken: String,
     userAvatarUrl: String?,
     userDisplayName: String,
+    userId: Long,
     currentFolderId: Long?,
     currentFolderPath: String,
     cloudExecutionEnabled: Boolean,
@@ -815,6 +817,7 @@ private fun AiChatHostScreen(
             authToken = authToken,
             userAvatarUrl = userAvatarUrl,
             userDisplayName = userDisplayName,
+            userId = userId,
             currentFolderId = currentFolderId,
             currentFolderPath = currentFolderPath,
             modifier = modifier.graphicsLayer {

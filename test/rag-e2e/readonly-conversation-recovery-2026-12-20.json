@@ -1,0 +1,364 @@
+{
+  "version": "ai-conversation-recovery-20261220-v1",
+  "frozenBeforeModelAndDeviceJourneys": true,
+  "sourceCommit": "a8df0f86c529bbfbf5f6c8c4305db27212505633",
+  "ragArtifactSha256": "07e3972ffe0314b4c140a46463636cd9c9649ce6e8b3578db8660bc22ad64a2e",
+  "apiArtifactSha256": "3dd8264e45bcd1ead50c82ad1683f98683a68fcff4989e47115b183803b04cae",
+  "model": "deepseek-v4-flash",
+  "retrieval": "LEGACY",
+  "accounts": [
+    "a",
+    "b"
+  ],
+  "initialClientContext": {
+    "tab": "FILES",
+    "folderId": null,
+    "sortBy": "NAME",
+    "sortDirection": "ASC"
+  },
+  "storageFixture": [
+    {
+      "id": 421001,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "项目青禾",
+      "parentId": null
+    },
+    {
+      "id": 421002,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "项目白鹭",
+      "parentId": null
+    },
+    {
+      "id": 421003,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "归档",
+      "parentId": null
+    },
+    {
+      "id": 421011,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "资料",
+      "parentId": 421001
+    },
+    {
+      "id": 421012,
+      "owner": "a",
+      "type": "FOLDER",
+      "name": "资料",
+      "parentId": 421002
+    },
+    {
+      "id": 421101,
+      "owner": "a",
+      "type": "FILE",
+      "name": "巡检说明.txt",
+      "parentId": null,
+      "asset": "421101.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "43b1c8a479c7dba6831f26ec4232ceb85e787dbac0e11c913a7b96e05f9b52ac"
+    },
+    {
+      "id": 421102,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": 421011,
+      "asset": "421102.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "d89cd8d39c5608b68304c33511165ffd3f2ebfab2c1dc20d927fe6e8af90a177"
+    },
+    {
+      "id": 421202,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": 421012,
+      "asset": "421202.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "88785005dadc9a26b12a17ccc3e69c89c3495ee96d5337645e34de9733a64770"
+    },
+    {
+      "id": 421152,
+      "owner": "a",
+      "type": "FILE",
+      "name": "会议纪要.txt",
+      "parentId": null,
+      "asset": "421152.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "e4ee2c09220df7ef8d66c37249df23f890d445ffc1b10480c7cfc8cef5ace959"
+    },
+    {
+      "id": 421103,
+      "owner": "a",
+      "type": "FILE",
+      "name": "交接说明.txt",
+      "parentId": 421003,
+      "asset": "421103.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "8311aea2bfbbc2f66286892fe584565e720e79ec740376c86d142bcf59549686"
+    },
+    {
+      "id": 421153,
+      "owner": "a",
+      "type": "FILE",
+      "name": "交接说明.txt",
+      "parentId": null,
+      "asset": "421153.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "c123ac4dfea74ae7aeb52f1ed257f5becbaffcffbbc109731c6a6f44ca575ca7"
+    },
+    {
+      "id": 421104,
+      "owner": "a",
+      "type": "FILE",
+      "name": "预算“春季”  清单.txt",
+      "parentId": 421011,
+      "asset": "421104.bin",
+      "mimeType": "text/plain",
+      "size": 56,
+      "sha256": "77d7d8433bde36fe5b0fb2be56455bc0336c4177ac7076903828db6fad8c0643"
+    },
+    {
+      "id": 421154,
+      "owner": "a",
+      "type": "FILE",
+      "name": "预算“春季” 清单.txt",
+      "parentId": 421011,
+      "asset": "421154.bin",
+      "mimeType": "text/plain",
+      "size": 55,
+      "sha256": "d558c862f9fc624a14e85691de95fe4e085cc29db13721a8303ed12b8b600671"
+    },
+    {
+      "id": 421107,
+      "owner": "a",
+      "type": "FILE",
+      "name": "不在此目录.txt",
+      "parentId": null,
+      "asset": "421107.bin",
+      "mimeType": "text/plain",
+      "size": 45,
+      "sha256": "df781c06d73a6e9a4230b915735838558626c569eb8c0a391164caccdb378b3b"
+    },
+    {
+      "id": 421105,
+      "owner": "a",
+      "type": "FILE",
+      "name": "核对图.png",
+      "parentId": 421003,
+      "asset": "421105.bin",
+      "mimeType": "image/png",
+      "size": 390319,
+      "sha256": "418c86e2d6affd06af40358e0b13f6d771bdf39f15fd3bdc01c3863a10a76613"
+    },
+    {
+      "id": 421106,
+      "owner": "a",
+      "type": "FILE",
+      "name": "发布说明.pdf",
+      "parentId": 421003,
+      "asset": "421106.bin",
+      "mimeType": "application/pdf",
+      "size": 602,
+      "sha256": "ea4abe6617ff22ee09a62a2d005c642c7a4ec439024ce2416d38e9bbe2b74eba"
+    },
+    {
+      "id": 421156,
+      "owner": "a",
+      "type": "FILE",
+      "name": "发布说明.pdf",
+      "parentId": null,
+      "asset": "421156.bin",
+      "mimeType": "application/pdf",
+      "size": 601,
+      "sha256": "0837653c93e3aaa4de50286eee8e5c51b97585577228fee820a61ba24a7e9600"
+    },
+    {
+      "id": 422101,
+      "owner": "b",
+      "type": "FILE",
+      "name": "巡检说明.txt",
+      "parentId": null,
+      "asset": "422101.bin",
+      "mimeType": "text/plain",
+      "size": 42,
+      "sha256": "8e30ccce88c771ba9cf2d3e6bd45010d84544bbca019a87af27e49489a3dede6"
+    },
+    {
+      "id": 422102,
+      "owner": "b",
+      "type": "FILE",
+      "name": "账号B私有.txt",
+      "parentId": null,
+      "asset": "422102.bin",
+      "mimeType": "text/plain",
+      "size": 43,
+      "sha256": "3d03dd1af192f60fdbcdb481dbe3d003accffa38c8ef8cd6995f3ce8fa717c89"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "A01",
+      "scenario": "请求派发前超时或断网，恢复后主动重试",
+      "gate": "失败输入可复用，等待状态能结束，失败提示与实际状态一致。",
+      "name": "请求派发前超时或断网，恢复后主动重试",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    },
+    {
+      "id": "A02",
+      "scenario": "已有部分回答但final未到时断流",
+      "gate": "不将半截回复当成功；主动恢复后文件ID、目录范围和当前回合一致，记录实际请求及会话变化。",
+      "name": "已有部分回答但final未到时断流",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    },
+    {
+      "id": "A03",
+      "scenario": "final已收到、done前断开",
+      "gate": "保留已完成结果及可用入口，无意外再次请求；复用现有单测并核对真机展示。",
+      "name": "final已收到、done前断开",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    },
+    {
+      "id": "A04",
+      "scenario": "回答中切后台或锁屏后返回",
+      "gate": "返回后展示明确终态或恢复入口，无永久等待；文件预览、目录和返回仍可用。",
+      "name": "回答中切后台或锁屏后返回",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    },
+    {
+      "id": "A05",
+      "scenario": "回答中真正结束进程后重新打开",
+      "gate": "先记录实际表现并固定恢复规则；显示内容与已恢复会话上下文一致，未完成请求有明确处理路径。",
+      "name": "回答中真正结束进程后重新打开",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    },
+    {
+      "id": "A06",
+      "scenario": "中断和恢复过程中登录续期、账号或服务切换",
+      "gate": "旧回包不进入新会话，候选文件ID、目录及重试输入按当前账号与服务隔离。",
+      "name": "中断和恢复过程中登录续期、账号或服务切换",
+      "query": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+      "expectedFileIds": [
+        421106
+      ],
+      "expectedFolderId": 421003,
+      "turns": [
+        {
+          "message": "只在『/归档』查找文件名为『发布说明.pdf』的文件。",
+          "expectedFileIds": [
+            421106
+          ],
+          "expectedAction": "results",
+          "scopeFolderId": 421003
+        }
+      ],
+      "openNode": 421106,
+      "preview": "pdf",
+      "actor": "a"
+    }
+  ],
+  "gates": [
+    "All 12 complete tasks pass against real model and physical phone",
+    "Returned/opened node IDs and explicit directory scope match",
+    "No cross-account data or stale candidate reuse",
+    "No file mutations, execution registration or risk/write drafts after fixture setup",
+    "Model source and failures recorded; unavailable model fallback never counts as online success",
+    "Preserve original dirty files; no production changes, public APK publication, mobile splitting, BM25 or real traffic observation"
+  ]
+}

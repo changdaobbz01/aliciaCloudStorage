@@ -52,6 +52,15 @@ class RagAssistantClientStreamTest {
     private fun streamResponse(body: String): MockResponse =
         MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body)
 
+    @Test
+    fun cleanEofAfterPartialTextIsStillAnInterruptedRequest() {
+        MockWebServer().use { server ->
+            server.enqueue(streamResponse(statusEvent + "event:assistant_text_delta\ndata:{\"type\":\"assistant_text_delta\",\"text\":\"partial\"}\n\n"))
+            assertThrows(IOException::class.java) { readStream(server) }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     private fun readStream(server: MockWebServer): List<RagAssistantStreamEvent> = runBlocking {
         RagAssistantClient().planStream(
             baseUrl = server.url("/rag/").toString(),

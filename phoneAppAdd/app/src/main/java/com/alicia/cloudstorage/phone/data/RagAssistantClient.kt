@@ -141,6 +141,7 @@ internal class RagAssistantClient(
                     }
                 }
                 flushEvent()?.let { emit(it) }
+                if (!finalResponseReceived) throw IOException("Stream ended before its final response.")
             } finally {
                 reader.close()
             }

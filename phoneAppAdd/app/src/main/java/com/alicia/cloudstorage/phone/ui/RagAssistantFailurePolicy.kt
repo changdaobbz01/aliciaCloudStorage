@@ -61,7 +61,7 @@ internal fun Throwable.toRagAssistantFailure(): RagAssistantFailure {
 
     return RagAssistantFailure(
         userMessage = DEFAULT_RAG_FAILURE_MESSAGE,
-        retryWithoutStreaming = true,
+        retryWithoutStreaming = false,
         markOffline = false,
     )
 }
