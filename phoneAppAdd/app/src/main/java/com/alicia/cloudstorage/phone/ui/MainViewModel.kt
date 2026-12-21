@@ -90,6 +90,8 @@ class MainViewModel internal constructor(
     private var dismissedUpdateVersionName: String? = null
     private var appUpdateCheckJob: Job? = null
     private var appUpdateDownloadJob: Job? = null
+    @Volatile private var appUpdateGeneration = 0L
+    @Volatile private var appUpdateConnection: HttpURLConnection? = null
     private var homeRefreshJob: Job? = null
     private var homeRefreshGeneration = 0L
     private var manualRefreshJob: Job? = null
@@ -190,6 +192,7 @@ class MainViewModel internal constructor(
         }
 
         viewModelScope.launch {
+            invalidateAppUpdate()
             cancelAllTransferJobs()
             transferHistoryCoordinator.clearActive()
             nextTransferId = 1L
@@ -389,6 +392,7 @@ class MainViewModel internal constructor(
         normalizedBaseUrl: String,
         statePatch: (AppUiState) -> AppUiState = { it },
     ) {
+        invalidateAppUpdate()
         sessionStore.saveSession(response.token, response.refreshToken, normalizedBaseUrl)
         val restoredTransfers = activateTransferHistory(normalizedBaseUrl, response.user.id)
         invalidateShareTargetRequest()
@@ -1217,16 +1221,25 @@ class MainViewModel internal constructor(
 
     private fun installAppUpdate(downloadUrl: String, dismissPromptAfterInstallIntent: Boolean) {
         if (appUpdateDownloadJob?.isActive == true) return
+        val owner = appUpdateOwner()
+        val previousDownload = appUpdateDownloadJob
 
         appUpdateDownloadJob = viewModelScope.launch {
-            setAppUpdateDownloadState(downloadUrl, downloading = true, progress = 0)
+            previousDownload?.join()
+            setAppUpdateDownloadState(owner, downloadUrl, downloading = true, progress = 0)
             runCatching {
                 val apkFile = downloadAppUpdateApk(downloadUrl) { progress ->
-                    setAppUpdateDownloadState(downloadUrl, downloading = true, progress = progress)
+                    setAppUpdateDownloadState(owner, downloadUrl, downloading = true, progress = progress)
+                }
+                currentCoroutineContext().ensureActive()
+                if (owner != appUpdateOwner()) {
+                    apkFile.delete()
+                    return@launch
                 }
                 launchAppUpdateInstaller(apkFile)
             }.onSuccess {
-                setAppUpdateDownloadState(downloadUrl, downloading = false, progress = null)
+                if (owner != appUpdateOwner()) return@onSuccess
+                setAppUpdateDownloadState(owner, downloadUrl, downloading = false, progress = null)
                 if (dismissPromptAfterInstallIntent) {
                     dismissedUpdateVersionName = uiState.value.appUpdate?.latestVersionName
                     _uiState.update { state -> state.copy(appUpdate = null) }
@@ -1234,18 +1247,37 @@ class MainViewModel internal constructor(
                 emitMessage("安装包已下载，请按系统提示完成安装。")
             }.onFailure { error ->
                 if (error is CancellationException) return@onFailure
-                setAppUpdateDownloadState(downloadUrl, downloading = false, progress = null)
+                if (owner != appUpdateOwner()) return@onFailure
+                setAppUpdateDownloadState(owner, downloadUrl, downloading = false, progress = null)
                 emitMessage(error.readableMessage())
             }
         }
     }
 
+    private fun appUpdateOwner() = Triple(appUpdateGeneration, uiState.value.baseUrl, uiState.value.authToken)
+
+    private fun invalidateAppUpdate() {
+        appUpdateGeneration += 1L
+        appUpdateCheckJob?.cancel()
+        appUpdateDownloadJob?.cancel()
+        appUpdateConnection?.disconnect()
+        _uiState.update { state ->
+            state.copy(
+                appUpdate = null,
+                versionUpdate = state.versionUpdate.copy(checking = false, downloading = false, downloadProgress = null),
+            )
+        }
+    }
+
     private fun setAppUpdateDownloadState(
+        owner: Triple<Long, String, String?>,
         downloadUrl: String,
         downloading: Boolean,
         progress: Int?,
     ) {
         _uiState.update { state ->
+            // The progress callback runs on IO; recheck ownership inside the state update.
+            if (owner != Triple(appUpdateGeneration, state.baseUrl, state.authToken)) return@update state
             state.copy(
                 appUpdate = state.appUpdate?.let { update ->
                     if (update.downloadUrl == downloadUrl) {
@@ -1270,8 +1302,8 @@ class MainViewModel internal constructor(
             mkdirs()
             listFiles()?.forEach { file -> file.delete() }
         }
-        val tempFile = File(updateDir, "alicia-update.apk.part")
-        val apkFile = File(updateDir, "alicia-update.apk")
+        val tempFile = File.createTempFile("alicia-update-", ".apk.part", updateDir)
+        val apkFile = File(updateDir, tempFile.name.removeSuffix(".part"))
         val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 120_000
@@ -1280,7 +1312,10 @@ class MainViewModel internal constructor(
             setRequestProperty("Accept", "application/vnd.android.package-archive,*/*")
         }
 
+        var completed = false
         try {
+            appUpdateConnection = connection
+            currentCoroutineContext().ensureActive()
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {
                 throw ApiException("下载安装包失败（HTTP $responseCode）。", responseCode)
@@ -1313,6 +1348,7 @@ class MainViewModel internal constructor(
                 }
             }
 
+            currentCoroutineContext().ensureActive()
             if (!tempFile.renameTo(apkFile)) {
                 tempFile.copyTo(apkFile, overwrite = true)
                 tempFile.delete()
@@ -1322,9 +1358,13 @@ class MainViewModel internal constructor(
                 throw ApiException("安装包下载为空，请稍后重试。", 502)
             }
             onProgress(100)
+            completed = true
             apkFile
         } finally {
             connection.disconnect()
+            if (appUpdateConnection === connection) appUpdateConnection = null
+            tempFile.delete()
+            if (!completed) apkFile.delete()
         }
     }
 
@@ -1722,6 +1762,7 @@ class MainViewModel internal constructor(
         if (session != null && !session.isCurrent()) return false
         val previous = uiState.value
         if (session == null && !previous.authToken.isNullOrBlank()) return false
+        invalidateAppUpdate()
         cancelAllTransferJobs()
         // Detach the owned history immediately; any disk work may finish after the login UI is shown.
         val historyCleanup = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1750,7 +1791,11 @@ class MainViewModel internal constructor(
 
     private fun restoreSession() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repository.cleanInterruptedUploadSnapshots(appContext) }
+            withContext(Dispatchers.IO) {
+                File(appContext.cacheDir, "app-updates").listFiles()
+                    ?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
+                repository.cleanInterruptedUploadSnapshots(appContext)
+            }
             val session = sessionStore.sessionFlow(defaultBaseUrl).first()
             _uiState.update { state -> state.copy(baseUrl = session.baseUrl) }
 
@@ -2235,10 +2280,12 @@ class MainViewModel internal constructor(
         }
 
         appUpdateCheckJob?.cancel()
+        val owner = appUpdateOwner()
         appUpdateCheckJob = viewModelScope.launch {
             runCatching {
                 repository.fetchLatestAppVersion(baseUrl)
             }.onSuccess { versionInfo ->
+                if (owner != appUpdateOwner()) return@onSuccess
                 val latestVersionName = versionInfo.versionName?.trim().orEmpty()
                 val releaseNotes = versionInfo.releaseNotes?.trim().orEmpty()
                 val downloadUrl = AppUpdatePolicy.resolveDownloadUrl(baseUrl, versionInfo.downloadUrl)
@@ -2279,6 +2326,7 @@ class MainViewModel internal constructor(
                 }
             }.onFailure { error ->
                 if (error is CancellationException) return@onFailure
+                if (owner != appUpdateOwner()) return@onFailure
                 _uiState.update { state ->
                     state.copy(
                         versionUpdate = state.versionUpdate.copy(checking = false),
@@ -2369,6 +2417,7 @@ class MainViewModel internal constructor(
         incomingShareCoordinator.invalidate()
         cancelExplorerRefreshes()
         appUpdateDownloadJob?.cancel()
+        appUpdateConnection?.disconnect()
         cancelAllTransferJobs()
         transferHistoryCoordinator.close()
         invalidatePreviewRequest()
