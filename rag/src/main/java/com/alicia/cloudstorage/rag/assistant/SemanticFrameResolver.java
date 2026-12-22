@@ -1219,9 +1219,7 @@ public class SemanticFrameResolver {
                 mode,
                 resultType,
                 nameSurface,
-                frame.query().nameNormalized().isBlank()
-                        ? normalizeName(nameSurface)
-                        : normalizeName(nameSurface),
+                normalizeName(nameSurface),
                 safeFilters(frame.query().filters())
         );
         SemanticFrame.Scope scope = new SemanticFrame.Scope(
